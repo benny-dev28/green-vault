@@ -1,5 +1,5 @@
 // What clients see when they open a review link.
-import { html, api, useState, useEffect, useRef, useLoad, google, fail, toast, Link, Loading, AssetCard, FolderCard, plural, Logo, Wordmark } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, google, fail, toast, Link, Loading, AssetCard, FolderCard, scenes, plural, Logo, Wordmark } from './ui.js';
 import { Viewer } from './viewer.js';
 
 export function Client({ token, path }) {
@@ -55,6 +55,6 @@ function Browse({ s, base, folder }) {
     <main class="page">${folder && html`<nav class="crumbs" aria-label="Location"><${Link} href=${base}>${s.title}<//>${data.crumbs.slice(0, -1).map((c) => html`<${Link} href="${base}/f/${c.id}">${c.name}<//>`)}</nav>`}
       <div class="page-head"><h1>${data.crumbs.at(-1)?.name ?? s.title}</h1></div>${n > 0 && html`<p class="muted">${s.allow_approve ? `${ok} of ${plural(n, 'file')} approved` : plural(n, 'file')}</p>`}
       ${!n && !data.folders.length && html`<div class="blank"><h2>Nothing here yet</h2><p>${s.from} hasn't added files to this review.</p></div>`}
-      ${data.folders.length > 0 && html`<div class="grid tiles folders">${data.folders.map((f) => html`<${FolderCard} key=${f.id} f=${f} base=${base} href="${base}/f/${f.id}" />`)}</div>`}
+      ${data.folders.length > 0 && html`<div class="grid tiles folders">${data.folders.map((f) => html`<${FolderCard} key=${f.id} f=${f} look=${scenes(data.folders).get(f.id)} base=${base} href="${base}/f/${f.id}" />`)}</div>`}
       <div class="grid">${data.assets.map((a) => html`<${AssetCard} key=${a.id} a=${a} base=${base} href="${base}/a/${a.id}" />`)}</div></main></div>`;
 }
