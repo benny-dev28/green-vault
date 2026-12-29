@@ -235,12 +235,11 @@ export function Art({ id, look, still }) {
     <svg class="art-rings" viewBox="-100 -100 200 200">${RINGS.map((r) => html`<circle r=${r.toFixed(2)} stroke-width=${(r * 0.0085).toFixed(3)} />`)}</svg>
     <svg class="art-dial" viewBox="-100 -100 200 200"><circle class="face" r="43" /><path d=${TICKS} /><circle r="28" /><path class="notch" d="M0-42V-33" /><path class="spoke" d="M0 0V-17M0 0L14.7 8.5M0 0L-14.7 8.5" /><circle class="spoke" r="17" /></svg></span>`;
 }
-export function Tile({ id, look, picture, name, sub, foot, href, chips, clip, base = '', menu, cls = '', drop }) {
-  const [over, hover] = usePeek();
-  return html`<article class="card tile ${cls}" ...${drop} ...${hover}><${Link} href=${href} class="card-link" aria-label=${name} />
-    <div class="cover">${picture ? html`<img class="cover-pic" src=${picture} alt="" loading="lazy" />` : html`<${Art} id=${id} look=${look} />`}${over && clip && html`<${Peek} v=${{ clip }} base=${base} />`}
+export function Tile({ id, look, picture, name, sub, foot, href, chips, menu, cls = '', drop }) {
+  return html`<article class="card tile ${cls}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${name} />
+    <div class="cover">${picture ? html`<img class="cover-pic" src=${picture} alt="" loading="lazy" />` : html`<${Art} id=${id} look=${look} />`}
       ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="14" /></span>`)}</span>`}
       <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>
     <div class="tile-foot"><span>${foot}</span>${menu}</div></article>`;
 }
-export const FolderCard = ({ f, look, href, menu, drop, base }) => html`<${Tile} cls="folder" id=${f.id} look=${look} name=${f.name} sub=${plural(f.items, 'item')} foot=${f.updated_at ? `Updated ${ago(f.updated_at)}` : 'Folder'} chips=${[['folder', 'Folder']]} clip=${f.clip} ...${{ href, menu, drop, base }} />`;
+export const FolderCard = ({ f, look, href, menu, drop }) => html`<${Tile} cls="folder" id=${f.id} look=${look} name=${f.name} sub=${plural(f.items, 'item')} foot=${f.updated_at ? `Updated ${ago(f.updated_at)}` : 'Folder'} chips=${[['folder', 'Folder']]} ...${{ href, menu, drop }} />`;
