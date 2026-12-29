@@ -1,0 +1,213 @@
+// Runs the whole app over HTTP. Uses local disk by default; set S3_BUCKET etc. to run on a bucket.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { loadConfig } from '../server/config.js';
+import { createApp } from '../server/app.js';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'green-vault-'));
+let s, server, url;
+const ff = (...a) => execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...a]);
+
+function client() {
+  const jar = {};
+  const c = async (method, p, body, headers = {}) => {
+    const r = await fetch(url + p, { method, redirect: 'manual', headers: { 'X-Green-Vault': '1', cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '), ...(body && { 'Content-Type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) });
+    for (const x of r.headers.getSetCookie()) { const [k, v] = x.split(';')[0].split('='); jar[k] = v; }
+    const json = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
+    return { status: r.status, json, r };
+  };
+  c.fetch = async (p, headers = {}) => { // follow a storage redirect the way a browser would
+    const { r } = await c('GET', p, null, headers);
+    return r.status === 302 ? fetch(r.headers.get('location'), { headers }) : r;
+  };
+  return c;
+}
+const owner = client(), guest = client();
+const sum = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+async function putParts(up, data, ns) {
+  const { json } = await owner('POST', `/api/uploads/${up.id}/urls`, { parts: ns });
+  for (const n of ns) {
+    const u = json.urls[n], body = data.subarray((n - 1) * up.part_size, n * up.part_size);
+    const r = await fetch(u.startsWith('/') ? url + u : u, { method: 'PUT', body, headers: u.startsWith('/') ? { 'X-Green-Vault': '1', cookie: `sid=${sid}` } : {} });
+    assert.ok(r.ok, `part ${n}: ${r.status}`);
+  }
+}
+let sid;
+async function upload(file, where) {
+  const data = fs.readFileSync(file), body = { ...where, filename: path.basename(file), size: data.length, last_modified: 1 };
+  const { json: up } = await owner('POST', '/api/uploads', body);
+  await putParts(up, data, Array.from({ length: up.parts }, (_, i) => i + 1));
+  const done = await owner('POST', `/api/uploads/${up.id}/complete`, {});
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  return done.json.asset_id;
+}
+const settle = async () => { s.worker.kick(); await s.worker.whenIdle(); };
+
+let project, folder, sub, clip, prores;
+before(async () => {
+  s = await createApp(loadConfig({ adminPassword: 'correct horse battery', dataDir: path.join(dir, 'data'), ownerName: 'Ojo' }), () => {});
+  server = s.app.listen(0); await new Promise((r) => server.once('listening', r));
+  url = `http://127.0.0.1:${server.address().port}`;
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=24:d=3', '-f', 'lavfi', '-i', 'sine=d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', `${dir}/clip.mp4`);
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=2160x3840:r=25:d=1', '-c:v', 'prores_ks', `${dir}/tall.mov`);
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=800x600:d=1', '-frames:v', '1', `${dir}/still.tif`);
+  fs.writeFileSync(`${dir}/big.bin`, crypto.randomBytes(40 * 1024 * 1024));
+  fs.writeFileSync(`${dir}/evil.html`, '<script>alert(1)</script>');
+  fs.writeFileSync(`${dir}/fake.mp4`, '#EXTM3U\n#EXTINF:1,\nhttp://127.0.0.1:9/x.ts\n');
+});
+after(async () => { server.close(); server.closeAllConnections(); await s.close(); fs.rmSync(dir, { recursive: true }); });
+
+test('sign in is required and checked', async () => {
+  assert.equal((await owner('GET', '/api/projects')).status, 401);
+  assert.equal((await owner('POST', '/api/login', { password: 'nope' })).status, 401);
+  const r = await owner('POST', '/api/login', { password: 'correct horse battery' });
+  assert.equal(r.status, 200);
+  sid = r.r.headers.getSetCookie()[0].split(';')[0].split('=')[1];
+  assert.equal((await owner('POST', '/api/projects', { name: 'x' }, { 'X-Green-Vault': '' })).status, 403);
+});
+
+test('projects, nested folders and moves', async () => {
+  project = (await owner('POST', '/api/projects', { name: 'Harbour film' })).json;
+  folder = (await owner('POST', '/api/folders/ensure', { project_id: project.id, parent_id: null, path: ['Cuts'] })).json;
+  sub = (await owner('POST', '/api/folders/ensure', { project_id: project.id, parent_id: null, path: ['Cuts', 'Day 1'] })).json;
+  assert.equal((await owner('GET', `/api/projects/${project.id}/contents`)).json.folders[0].items, 1);
+  assert.equal((await owner('PATCH', `/api/folders/${folder.id}`, { parent_id: sub.id })).status, 400);
+  assert.equal((await owner('POST', '/api/folders', { name: 'no project' })).status, 404);
+  assert.equal((await owner('POST', '/api/projects', { name: '   ' })).status, 400);
+});
+
+test('an interrupted upload resumes and arrives intact', async () => {
+  const data = fs.readFileSync(`${dir}/big.bin`);
+  const body = { project_id: project.id, folder_id: null, filename: 'big.bin', size: data.length, last_modified: 5 };
+  const a = (await owner('POST', '/api/uploads', body)).json;
+  assert.equal(a.parts, 3);
+  await putParts(a, data, [2]);
+  const early = await owner('POST', `/api/uploads/${a.id}/complete`, {});
+  assert.equal(early.status, 409); assert.deepEqual(early.json.missing, [1, 3]);
+  const b = (await owner('POST', '/api/uploads', body)).json;
+  assert.equal(b.id, a.id); assert.deepEqual(b.done, [2]);
+  await putParts(b, data, [3, 1]);
+  const id = (await owner('POST', `/api/uploads/${b.id}/complete`, {})).json.asset_id;
+  const v = (await owner('GET', `/api/assets/${id}`)).json.version;
+  const r = await owner.fetch(`/api/download/${v.id}`);
+  assert.match(r.headers.get('content-disposition'), /attachment.*big\.bin/);
+  assert.equal(sum(Buffer.from(await r.arrayBuffer())), sum(data));
+});
+
+test('media is read, thumbnailed and converted only when needed', async () => {
+  clip = await upload(`${dir}/clip.mp4`, { project_id: project.id, folder_id: sub.id });
+  prores = await upload(`${dir}/tall.mov`, { project_id: project.id, folder_id: sub.id });
+  const still = await upload(`${dir}/still.tif`, { project_id: project.id });
+  const evil = await upload(`${dir}/evil.html`, { project_id: project.id });
+  const fake = await upload(`${dir}/fake.mp4`, { project_id: project.id });
+  await settle();
+  const get = async (id) => (await owner('GET', `/api/assets/${id}`)).json.version;
+  const c = await get(clip);
+  assert.deepEqual([c.proc, c.width, c.height, c.fps, c.thumb, c.proxy], ['done', 1280, 720, 24, true, false]);
+  const p = await get(prores);
+  assert.deepEqual([p.proc, p.width, p.height, p.proxy, p.playable], ['done', 2160, 3840, true, true]);
+  const media = await owner.fetch(`/api/media/${p.id}`);
+  fs.writeFileSync(`${dir}/proxy.mp4`, Buffer.from(await media.arrayBuffer()));
+  assert.equal(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=codec_name,width,height', '-of', 'csv=p=0', `${dir}/proxy.mp4`]).toString().trim(), 'h264,1080,1920');
+  const range = await owner.fetch(`/api/media/${c.id}`, { Range: 'bytes=100-199' });
+  assert.equal(range.status, 206); assert.equal((await range.arrayBuffer()).byteLength, 100);
+  assert.equal((await owner.fetch(`/api/media/${(await get(still)).id}`)).headers.get('content-type'), 'image/jpeg');
+  assert.equal((await owner('GET', `/api/media/${(await get(evil)).id}`)).status, 404, 'html is never shown inline');
+  assert.equal((await get(fake)).proc, 'failed', 'a playlist posing as a video is refused');
+});
+
+test('a client link reaches only what was shared', async () => {
+  const v = (await owner('GET', `/api/assets/${clip}`)).json.version;
+  const root = (await owner('GET', `/api/projects/${project.id}/contents`)).json.assets[0];
+  const share = (await owner('POST', '/api/shares', { folder_id: folder.id, project_id: project.id, password: 'client-pw', allow_download: false })).json;
+  const b = `/api/s/${share.token}`;
+  assert.deepEqual((await guest('GET', b)).json, { locked: true });
+  assert.equal((await guest('GET', `${b}/contents`)).status, 401);
+  assert.equal((await guest('GET', `${b}/media/${v.id}`)).status, 401);
+  assert.equal((await guest('POST', `${b}/unlock`, { password: 'wrong' })).status, 401);
+  assert.equal((await guest('POST', `${b}/unlock`, { password: 'client-pw' })).status, 200);
+  const top = (await guest('GET', `${b}/contents`)).json;
+  assert.deepEqual(top.folders.map((f) => f.name), ['Day 1']); assert.deepEqual(top.crumbs, []);
+  const inner = (await guest('GET', `${b}/contents?folder=${sub.id}`)).json;
+  assert.equal(inner.assets.length, 2); assert.deepEqual(inner.crumbs.map((c) => c.name), ['Day 1']);
+  assert.equal((await guest('GET', `${b}/assets/${root.id}`)).status, 404, 'files outside the folder stay hidden');
+  assert.equal((await guest('GET', `${b}/thumb/${root.version.id}`)).status, 404);
+  assert.equal((await guest('GET', `${b}/download/${v.id}`)).status, 403);
+  assert.equal((await guest('GET', '/api/projects')).status, 401);
+
+  await owner('POST', `/api/versions/${v.id}/comments`, { body: 'private note', internal: true, t: 1 });
+  const note = (await owner('GET', `/api/versions/${v.id}/comments`)).json.comments[0];
+  assert.equal((await guest('POST', `${b}/versions/${v.id}/comments`, { body: 'hi', name: 'Mara', parent_id: note.id })).status, 400);
+  assert.equal((await guest('POST', `${b}/versions/${v.id}/comments`, { body: 'Trim this', name: 'Mara', t: 1.5, internal: true, drawing: [[[0.1, 0.2], [5, 'x']]] })).status, 200);
+  const seen = (await guest('GET', `${b}/versions/${v.id}/comments`)).json.comments;
+  assert.equal(seen.length, 1); assert.equal(seen[0].mine, true); assert.deepEqual(seen[0].drawing, [[[0.1, 0.2], [1, 0]]]);
+  const other = client();
+  await other('POST', `${b}/unlock`, { password: 'client-pw' }); await other('GET', b);
+  assert.equal((await other('DELETE', `${b}/comments/${seen[0].id}`)).status, 404, "one client can't delete another's comment");
+
+  assert.equal((await guest('POST', `${b}/assets/${clip}/decision`, { status: 'approved', name: 'Mara' })).status, 200);
+  assert.equal((await owner('GET', `/api/assets/${clip}`)).json.status, 'approved');
+  assert.equal((await owner('GET', '/api/me')).json.unseen, 2);
+
+  await owner('PATCH', `/api/shares/${share.id}`, { password: 'changed' });
+  assert.equal((await guest('GET', `${b}/contents`)).status, 401, 'changing the password locks people out');
+  await owner('PATCH', `/api/shares/${share.id}`, { password: null, expires_at: Date.now() - 1 });
+  assert.equal((await guest('GET', b)).status, 404);
+});
+
+test('new versions replace what clients see', async () => {
+  const share = (await owner('POST', '/api/shares', { asset_id: clip, project_id: project.id })).json, b = `/api/s/${share.token}`;
+  const old = (await owner('GET', `/api/assets/${clip}`)).json.version;
+  await upload(`${dir}/clip.mp4`, { project_id: project.id, folder_id: sub.id, asset_id: clip });
+  const a = (await owner('GET', `/api/assets/${clip}`)).json;
+  assert.equal(a.versions.length, 2); assert.equal(a.status, 'review');
+  await guest('GET', b);
+  assert.equal((await guest('GET', `${b}/media/${old.id}`)).status, 404);
+  assert.ok((await guest.fetch(`${b}/media/${a.version.id}`)).ok);
+  assert.equal((await guest('GET', `${b}/assets/${prores}`)).status, 404);
+  await owner('DELETE', `/api/shares/${share.id}`);
+  assert.equal((await guest('GET', b)).status, 404);
+  await settle();
+});
+
+test('trash hides, restores and finally frees storage', async () => {
+  const v = (await owner('GET', `/api/assets/${clip}`)).json.version;
+  const share = (await owner('POST', '/api/shares', { asset_id: clip, project_id: project.id })).json;
+  await owner('POST', `/api/trash/folder/${folder.id}`);
+  assert.equal((await owner('GET', `/api/media/${v.id}`)).status, 404);
+  assert.equal((await guest('GET', `/api/s/${share.token}`)).status, 404);
+  await owner('POST', `/api/trash/folder/${folder.id}/restore`);
+  assert.ok((await owner.fetch(`/api/media/${v.id}`)).ok);
+  assert.equal((await owner('DELETE', `/api/trash/folder/${folder.id}`)).status, 404, 'only trashed things can be deleted forever');
+  const key = s.db.get('SELECT key FROM versions WHERE id = ?', v.id).key;
+  const before = (await owner('GET', '/api/me')).json.used;
+  await owner('POST', `/api/trash/folder/${folder.id}`);
+  assert.equal((await owner('DELETE', `/api/trash/folder/${folder.id}`)).status, 200);
+  assert.ok((await owner('GET', '/api/me')).json.used < before);
+  if (s.storage.type === 'local') assert.equal(fs.existsSync(s.storage.path(key)), false);
+  else assert.equal((await fetch(await s.storage.url(key, {}))).status, 404);
+});
+
+test('housekeeping backs up the database and clears old trash and uploads', async () => {
+  const p = (await owner('POST', '/api/projects', { name: 'Old' })).json;
+  await owner('POST', '/api/uploads', { project_id: p.id, filename: 'a.bin', size: 10 });
+  s.db.run('UPDATE uploads SET touched_at = 0'); s.db.run('UPDATE projects SET deleted_at = 1 WHERE id = ?', p.id);
+  const { maintenance } = await import('../server/maintenance.js');
+  const logs = [], m = maintenance({ ...s, log: (x) => logs.push(x) }); await m.once(); m.stop();
+  assert.deepEqual(logs, []);
+  assert.equal(s.db.get('SELECT count(*) c FROM uploads').c, 0);
+  assert.equal(s.db.get('SELECT count(*) c FROM projects WHERE id = ?', p.id).c, 0);
+  assert.ok(s.db.kv('last_backup'));
+});
+
+test('guessing passwords gets blocked', async () => {
+  const x = client(); let last;
+  for (let i = 0; i < 12; i++) last = await x('POST', '/api/login', { password: 'guess' + i });
+  assert.equal(last.status, 429);
+});

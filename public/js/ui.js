@@ -1,0 +1,161 @@
+import { html, useState, useEffect, useRef } from '../vendor/preact.js';
+import { api, fileUrl, toHref, navigate } from './backend.js';
+export * from '../vendor/preact.js';
+export * from './backend.js';
+
+export const APP = document.querySelector('meta[name=app-name]').content;
+
+// ---- moving between pages
+export function go(url, replace) {
+  navigate(url, replace);
+  dispatchEvent(new Event('route'));
+  scrollTo(0, 0);
+}
+export function Link({ href, children, ...p }) {
+  return html`<a href=${toHref(href)} ...${p} onClick=${(e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault(); go(href);
+  }}>${children}</a>`;
+}
+
+// ---- wording
+export function bytes(n) {
+  if (!n) return '0 MB';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1000)));
+  const x = n / 1000 ** i;
+  return `${i > 1 && x < 10 ? x.toFixed(1) : Math.round(x)} ${u[i]}`;
+}
+export function ago(t) {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} hr ago`;
+  if (s < 604800) return `${Math.floor(s / 86400)} d ago`;
+  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+const two = (n) => String(n).padStart(2, '0');
+export function clock(t) {
+  t = Math.max(0, Math.floor(t || 0));
+  const h = Math.floor(t / 3600);
+  return `${h ? h + ':' : ''}${h ? two(Math.floor(t / 60) % 60) : Math.floor(t / 60)}:${two(t % 60)}`;
+}
+// Hours:minutes:seconds:frames, counted at the file's own frame rate.
+export function timecode(t, fps) {
+  if (!fps) return clock(t);
+  const base = Math.round(fps), f = Math.floor((t || 0) * fps + 0.02), s = Math.floor(f / base);
+  return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}:${two(f % base)}`;
+}
+export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+export const STATUS = { review: 'Needs review', changes: 'Changes requested', approved: 'Approved' };
+export const Status = ({ s }) => html`<span class="status ${s}">${STATUS[s]}</span>`;
+
+// ---- brand
+export const Logo = ({ size = 28 }) => html`<svg class="logo" width=${size} height=${size} viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2fc87a" /><g fill="none" stroke="#08140d" stroke-width="2.6" stroke-linecap="round"><circle cx="16" cy="16" r="8.2" /><path d="M16 16V11.6M16 16l3.8 2.2M16 16l-3.8 2.2" /></g></svg>`;
+// The last word of the name is set in green.
+export const Wordmark = () => { const w = APP.split(' '), last = w.length > 1 ? w.pop() : ''; return html`<span class="word">${w.join(' ')}${last && html` <em>${last}</em>`}</span>`; };
+
+// ---- icons
+const P = {
+  play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
+  pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
+  audio: '<path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/>',
+  up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', down: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M4 12.5l5 5L20 6.5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  back: '<path d="M20 12H4M11 5l-7 7 7 7"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>', left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
+  sound: '<path d="M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>', mute: '<path d="M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4"/>',
+  full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', pen: '<path d="M4 20l1-4L16.5 4.5l3 3L8 19zM14 7l3 3"/>',
+  comment: '<path d="M4 5h16v11H11l-5 4v-4H4z"/>', lock: '<path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>', undo: '<path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/>',
+};
+export const Icon = ({ i, size = 20 }) => html`<svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"
+  dangerouslySetInnerHTML=${{ __html: P[i] }} />`;
+
+// ---- messages
+let push = () => {};
+export const toast = (msg, action) => push({ msg, action, id: Math.random() });
+export const fail = (e) => toast(e.message);
+export function Toasts() {
+  const [list, set] = useState([]);
+  push = (t) => { set((l) => [...l.slice(-2), t]); setTimeout(() => set((l) => l.filter((x) => x.id !== t.id)), t.action ? 8000 : 5000); };
+  return html`<div class="toasts" role="status">${list.map((t) => html`<div class="toast" key=${t.id}>${t.msg}
+    ${t.action && html`<button class="text" onClick=${() => { t.action.run(); set((l) => l.filter((x) => x.id !== t.id)); }}>${t.action.label}</button>`}</div>`)}</div>`;
+}
+
+// ---- dialogs and menus
+export function Dialog({ title, onClose, children }) {
+  const ref = useRef();
+  useEffect(() => { ref.current.showModal(); }, []);
+  return html`<dialog ref=${ref} class="dialog" aria-label=${title} onCancel=${(e) => { e.preventDefault(); onClose(); }}
+    onMouseDown=${(e) => { if (e.target === ref.current) onClose(); }}>
+    <div class="dialog-in"><header><h2>${title}</h2><button class="icon-btn" aria-label="Close" onClick=${onClose}><${Icon} i="x" /></button></header>${children}</div>
+  </dialog>`;
+}
+export function NameDialog({ title, label, value = '', action, onSave, onClose }) {
+  const [v, set] = useState(value), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const ref = useRef();
+  useEffect(() => { ref.current.focus(); ref.current.select(); }, []);
+  const save = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { await onSave(v); onClose(); } catch (x) { setErr(x.message); setBusy(false); }
+  };
+  return html`<${Dialog} title=${title} onClose=${onClose}><form onSubmit=${save}>
+    <label class="field">${label}<input ref=${ref} value=${v} maxlength="200" onInput=${(e) => set(e.target.value)} /></label>
+    ${err && html`<p class="error" role="alert">${err}</p>`}
+    <footer><button type="button" class="btn" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${busy || !v.trim()}>${action}</button></footer>
+  </form><//>`;
+}
+export function Confirm({ title, children, action, onYes, onClose }) {
+  const [busy, setBusy] = useState(false);
+  return html`<${Dialog} title=${title} onClose=${onClose}><p>${children}</p><footer>
+    <button class="btn" onClick=${onClose}>Cancel</button>
+    <button class="btn danger" disabled=${busy} onClick=${async () => { setBusy(true); try { await onYes(); } catch (e) { fail(e); } onClose(); }}>${action}</button></footer><//>`;
+}
+export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn' }) {
+  const [open, set] = useState(false), ref = useRef();
+  useEffect(() => {
+    if (!open) return;
+    const off = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !ref.current?.contains(e.target)) set(false); };
+    addEventListener('mousedown', off); addEventListener('keydown', off);
+    return () => { removeEventListener('mousedown', off); removeEventListener('keydown', off); };
+  }, [open]);
+  return html`<div class="menu" ref=${ref}>
+    <button class=${cls} aria-label=${label} aria-expanded=${open} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); set(!open); }}>${children || html`<${Icon} i=${icon} />`}</button>
+    ${open && html`<div class="menu-list">${items.filter(Boolean).map((it) => html`<button class=${it.danger ? 'danger' : ''} onClick=${(e) => { e.stopPropagation(); set(false); it.run(); }}>${it.label}${it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
+  </div>`;
+}
+
+// Loads data for a page, and again whenever refresh() is called.
+export function useLoad(fn, deps) {
+  const [s, set] = useState({}), n = useRef(0);
+  const load = async () => {
+    const me = ++n.current;
+    try { const data = await fn(); if (me === n.current) set({ data }); } catch (e) { if (me === n.current) set((o) => (o.data ? o : { error: e })); }
+  };
+  const again = useRef(); again.current = load;
+  useEffect(() => { set({}); load(); return () => { n.current++; }; }, deps);
+  // The hosted version announces other people's changes as they happen.
+  useEffect(() => { const f = () => again.current(); addEventListener('data', f); return () => removeEventListener('data', f); }, []);
+  return { ...s, refresh: load };
+}
+export const Loading = ({ error }) => html`<div class="state">${error ? html`<p>${error.message}</p>` : html`<span class="spin" aria-label="Loading"></span>`}</div>`;
+
+export function AssetCard({ a, base, href, menu, drag }) {
+  const v = a.version;
+  return html`<article class="card asset" ...${drag}>
+    <${Link} href=${href} class="card-link" aria-label=${a.name} />
+    <div class="thumb">${v.thumb ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />`
+      : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size="34" /></span>`}
+      ${v.duration ? html`<span class="dur">${clock(v.duration)}</span>` : ''}
+      ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}</div>
+    <div class="card-body"><h3 title=${a.name}>${a.name}</h3>${menu}
+      <p>${a.status === 'review' ? html`<span>${bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
+  </article>`;
+}
+export const FolderCard = ({ f, href, menu, drop }) => html`<article class="card folder" ...${drop}>
+  <${Link} href=${href} class="card-link" aria-label=${f.name} /><${Icon} i="folder" size="24" />
+  <div><h3 title=${f.name}>${f.name}</h3><p>${plural(f.items, 'item')}</p></div>${menu}</article>`;

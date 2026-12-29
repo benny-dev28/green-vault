@@ -1,0 +1,300 @@
+import { Router } from 'express';
+import { bad, missing, newId, text, sha, hmac, same, cookies, limiter, hashPassword, kindOf } from '../lib.js';
+import { STATUSES } from '../model.js';
+
+const DAY = 86_400_000, MB = 1024 ** 2;
+
+export function ownerRoutes({ db, storage, model, worker, config }) {
+  const r = Router();
+  const secure = config.appUrl.startsWith('https');
+  const tries = limiter(10, 15 * 60_000);
+  // Changing ADMIN_PASSWORD changes this value, which signs out every existing session.
+  const pwMark = hmac(db.kv('secret'), config.adminPassword);
+
+  r.post('/login', (req, res) => {
+    tries.check(req.ip);
+    if (!same(req.body.password ?? '', config.adminPassword)) { tries.fail(req.ip); throw Object.assign(bad('That password is not right.'), { status: 401 }); }
+    tries.clear(req.ip);
+    const token = newId(32);
+    db.run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
+    db.insert('sessions', { hash: sha(token), pw: pwMark, expires_at: Date.now() + 30 * DAY });
+    res.cookie('sid', token, { httpOnly: true, sameSite: 'lax', secure, maxAge: 30 * DAY, path: '/' }).json({ ok: true });
+  });
+
+  r.use((req, _res, next) => {
+    const sid = cookies(req).sid;
+    const s = sid && db.get('SELECT * FROM sessions WHERE hash = ? AND expires_at > ?', sha(sid), Date.now());
+    if (!s || s.pw !== pwMark) throw Object.assign(bad('Please sign in.'), { status: 401 });
+    next();
+  });
+
+  r.post('/logout', (req, res) => {
+    db.run('DELETE FROM sessions WHERE hash = ?', sha(cookies(req).sid));
+    res.clearCookie('sid', { path: '/' }).json({ ok: true });
+  });
+
+  r.get('/me', (_req, res) => {
+    const u = db.get('SELECT coalesce(sum(size + extra_size), 0) bytes, count(*) files FROM versions');
+    const seen = Number(db.kv('activity_seen') || 0);
+    res.json({ edit: true, write: true, name: config.ownerName, storage: storage.type, used: u.bytes, files: u.files, unseen: db.get('SELECT count(*) c FROM events WHERE id > ?', seen).c });
+  });
+
+  r.get('/activity', (_req, res) => {
+    const seen = Number(db.kv('activity_seen') || 0);
+    const events = db.all(`SELECT e.*, a.name asset, p.name project FROM events e JOIN assets a ON a.id = e.asset_id JOIN projects p ON p.id = e.project_id
+      WHERE a.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY e.id DESC LIMIT 60`).map((e) => ({ ...e, unseen: e.id > seen }));
+    res.json({ events });
+  });
+  r.post('/activity/seen', (_req, res) => { db.kv('activity_seen', db.get('SELECT coalesce(max(id), 0) m FROM events').m); res.json({ ok: true }); });
+
+  // Projects
+  r.get('/projects', (_req, res) => {
+    res.json({ projects: db.all('SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY created_at DESC').map((p) => ({
+      id: p.id, name: p.name, created_at: p.created_at,
+      ...db.get('SELECT count(DISTINCT a.id) files, coalesce(sum(v.size + v.extra_size), 0) bytes FROM assets a JOIN versions v ON v.asset_id = a.id WHERE a.project_id = ? AND a.deleted_at IS NULL', p.id),
+      cover: db.get('SELECT v.id FROM versions v JOIN assets a ON a.id = v.asset_id WHERE a.project_id = ? AND a.deleted_at IS NULL AND v.thumb_key IS NOT NULL ORDER BY v.created_at DESC LIMIT 1', p.id)?.id ?? null,
+    })) });
+  });
+  r.post('/projects', (req, res) => {
+    res.json(db.insert('projects', { id: newId(), name: text(req.body.name, 'The project name'), created_at: Date.now(), deleted_at: null }));
+  });
+  r.patch('/projects/:id', (req, res) => {
+    const p = model.project(req.params.id);
+    db.run('UPDATE projects SET name = ? WHERE id = ?', text(req.body.name, 'The project name'), p.id);
+    res.json({ ok: true });
+  });
+  r.get('/projects/:id/contents', (req, res) => {
+    const p = model.project(req.params.id);
+    const f = req.query.folder ? model.folder(String(req.query.folder)) : null;
+    if (f && f.project_id !== p.id) throw missing();
+    res.json({ project: { id: p.id, name: p.name }, crumbs: f ? model.folderChain(f.id).reverse().map(({ id, name }) => ({ id, name })) : [], ...model.contents(p.id, f?.id ?? null) });
+  });
+  r.get('/projects/:id/tree', (req, res) => {
+    model.project(req.params.id);
+    res.json({ folders: db.all('SELECT id, parent_id, name FROM folders WHERE project_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', req.params.id) });
+  });
+
+  // Folders
+  const place = (projectId, folderId) => {
+    model.project(projectId);
+    if (!folderId) return null;
+    const f = model.folder(folderId);
+    if (f.project_id !== projectId) throw bad('That folder belongs to another project.');
+    return f.id;
+  };
+  const addFolder = (project_id, parent_id, name) => db.insert('folders', { id: newId(), project_id, parent_id, name: text(name, 'The folder name'), created_at: Date.now(), deleted_at: null });
+  r.post('/folders', (req, res) => {
+    const { project_id, parent_id, name } = req.body;
+    res.json(addFolder(project_id, place(project_id, parent_id), name));
+  });
+  // Used when a whole folder is dropped in: finds or creates each level of the path.
+  r.post('/folders/ensure', (req, res) => {
+    const { project_id, parent_id, path } = req.body;
+    let at = place(project_id, parent_id);
+    if (!Array.isArray(path) || path.length > 30) throw bad('That folder path is not valid.');
+    db.tx(() => {
+      for (const name of path) {
+        at = (db.get('SELECT id FROM folders WHERE project_id = ? AND parent_id IS ? AND name = ? AND deleted_at IS NULL', project_id, at, String(name).trim()) || addFolder(project_id, at, name)).id;
+      }
+    });
+    res.json({ id: at });
+  });
+  r.patch('/folders/:id', (req, res) => {
+    const f = model.folder(req.params.id);
+    if ('name' in req.body) db.run('UPDATE folders SET name = ? WHERE id = ?', text(req.body.name, 'The folder name'), f.id);
+    if ('parent_id' in req.body) {
+      const to = place(f.project_id, req.body.parent_id);
+      if (model.folderChain(to).some((x) => x.id === f.id)) throw bad("A folder can't be moved inside itself.");
+      db.run('UPDATE folders SET parent_id = ? WHERE id = ?', to, f.id);
+    }
+    res.json({ ok: true });
+  });
+
+  // Files
+  r.get('/assets/:id', (req, res) => {
+    const a = model.asset(req.params.id);
+    res.json({
+      ...model.assetCard(a), project: { id: a.project_id, name: model.project(a.project_id).name },
+      crumbs: model.folderChain(a.folder_id).reverse().map(({ id, name }) => ({ id, name })),
+      versions: db.all('SELECT * FROM versions WHERE asset_id = ? ORDER BY n DESC', a.id).map(model.versionJson),
+      siblings: db.all('SELECT id FROM assets WHERE project_id = ? AND folder_id IS ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', a.project_id, a.folder_id).map((x) => x.id),
+    });
+  });
+  r.patch('/assets/:id', (req, res) => {
+    const a = model.asset(req.params.id), b = req.body;
+    if ('name' in b) db.run('UPDATE assets SET name = ? WHERE id = ?', text(b.name, 'The file name'), a.id);
+    if ('status' in b) {
+      if (!STATUSES.includes(b.status)) throw bad('Unknown status.');
+      db.run('UPDATE assets SET status = ? WHERE id = ?', b.status, a.id);
+    }
+    if ('folder_id' in b) db.run('UPDATE assets SET folder_id = ? WHERE id = ?', place(a.project_id, b.folder_id), a.id);
+    res.json({ ok: true });
+  });
+  r.get('/media/:id', (req, res) => model.play(res, model.version(req.params.id)));
+  r.get('/thumb/:id', (req, res) => model.thumb(res, model.version(req.params.id)));
+  r.get('/download/:id', (req, res) => { const v = model.version(req.params.id); return model.send(res, v.key, { filename: v.filename, download: true }); });
+
+  // Comments
+  r.get('/versions/:id/comments', (req, res) => { res.json({ comments: model.comments(model.version(req.params.id).id) }); });
+  r.post('/versions/:id/comments', (req, res) => {
+    model.addComment(model.version(req.params.id), req.body, { name: config.ownerName, is_owner: true });
+    res.json({ ok: true });
+  });
+  const comment = (id) => { const c = db.get('SELECT * FROM comments WHERE id = ?', id); if (!c) throw missing('That comment was already deleted.'); return c; };
+  r.patch('/comments/:id', (req, res) => {
+    db.run('UPDATE comments SET resolved_at = ? WHERE id = ?', req.body.resolved ? Date.now() : null, comment(req.params.id).id);
+    res.json({ ok: true });
+  });
+  r.delete('/comments/:id', (req, res) => { db.run('DELETE FROM comments WHERE id = ?', comment(req.params.id).id); res.json({ ok: true }); });
+
+  // Uploads: the browser asks for a place, sends the file in parts, then says it is finished.
+  const upload = (id) => { const u = db.get('SELECT * FROM uploads WHERE id = ?', id); if (!u) throw missing('That upload has expired. Add the file again.'); return u; };
+  const partCount = (u) => Math.ceil(u.size / u.part_size);
+  const partLen = (u, n) => (n === partCount(u) ? u.size - (n - 1) * u.part_size : u.part_size);
+  r.post('/uploads', async (req, res) => {
+    const { project_id, size, last_modified } = req.body;
+    const filename = text(req.body.filename, 'The file name', 255);
+    if (!Number.isSafeInteger(size) || size <= 0) throw bad(`${filename} is empty.`);
+    if (size > 5e12) throw bad(`${filename} is over the 5 TB limit for one file.`);
+    const folder_id = place(project_id, req.body.folder_id);
+    const asset_id = req.body.asset_id ? model.asset(req.body.asset_id).id : null;
+    const modified = Number.isSafeInteger(last_modified) ? last_modified : null;
+    let u = db.get(`SELECT * FROM uploads WHERE project_id = ? AND folder_id IS ? AND asset_id IS ? AND filename = ? AND size = ? AND last_modified IS ?`,
+      project_id, folder_id, asset_id, filename, size, modified);
+    let done = [];
+    if (u) {
+      try { done = await storage.listParts(u.key, u.storage_id); } catch { db.run('DELETE FROM uploads WHERE id = ?', u.id); u = null; }
+    }
+    if (!u) {
+      const id = newId(16), key = `originals/${id}`;
+      u = db.insert('uploads', {
+        id, project_id, folder_id, asset_id, filename, size, last_modified: modified, key, storage_id: await storage.createUpload(key),
+        part_size: Math.max(16, Math.ceil(size / 9000 / MB)) * MB, created_at: Date.now(), touched_at: Date.now(),
+      });
+    }
+    res.json({ id: u.id, part_size: u.part_size, parts: partCount(u), done: done.filter((p) => p.size === partLen(u, p.n)).map((p) => p.n) });
+  });
+  r.post('/uploads/:id/urls', async (req, res) => {
+    const u = upload(req.params.id), ns = req.body.parts;
+    if (!Array.isArray(ns) || ns.length > 50 || ns.some((n) => !Number.isInteger(n) || n < 1 || n > partCount(u))) throw bad('Unknown part.');
+    db.run('UPDATE uploads SET touched_at = ? WHERE id = ?', Date.now(), u.id);
+    const urls = {};
+    for (const n of ns) urls[n] = storage.type === 's3' ? await storage.partUrl(u.key, u.storage_id, n) : `/api/uploads/${u.id}/parts/${n}`;
+    res.json({ urls });
+  });
+  r.put('/uploads/:id/parts/:n', async (req, res) => {
+    const u = upload(req.params.id), n = Number(req.params.n);
+    if (storage.type !== 'local' || !Number.isInteger(n) || n < 1 || n > partCount(u)) throw bad('Unknown part.');
+    await storage.writePart(u.storage_id, n, req, (n - 1) * u.part_size, partLen(u, n));
+    db.run('UPDATE uploads SET touched_at = ? WHERE id = ?', Date.now(), u.id);
+    res.json({ ok: true });
+  });
+  const finishing = new Set();
+  r.post('/uploads/:id/complete', async (req, res) => {
+    const u = upload(req.params.id);
+    if (finishing.has(u.id)) throw bad('This upload is already being finished.');
+    finishing.add(u.id);
+    try {
+      const have = new Map((await storage.listParts(u.key, u.storage_id)).map((p) => [p.n, p.size]));
+      const need = [];
+      for (let n = 1; n <= partCount(u); n++) if (have.get(n) !== partLen(u, n)) need.push(n);
+      if (need.length) return res.status(409).json({ error: 'Some parts are missing.', missing: need.slice(0, 1000) });
+      if (u.asset_id) model.asset(u.asset_id); else place(u.project_id, u.folder_id);
+      await storage.completeUpload(u.key, u.storage_id);
+      const now = Date.now();
+      const assetId = db.tx(() => {
+        let id = u.asset_id;
+        if (id) db.run("UPDATE assets SET status = 'review', updated_at = ? WHERE id = ?", now, id);
+        else {
+          id = newId();
+          db.insert('assets', { id, project_id: u.project_id, folder_id: u.folder_id, name: u.filename, status: 'review', created_at: now, updated_at: now, deleted_at: null });
+        }
+        db.insert('versions', { id: newId(), asset_id: id, n: (model.latest(id)?.n ?? 0) + 1, filename: u.filename, size: u.size, kind: kindOf(u.filename), key: u.key, created_at: now });
+        db.run('DELETE FROM uploads WHERE id = ?', u.id);
+        return id;
+      });
+      worker.kick();
+      res.json({ asset_id: assetId });
+    } finally { finishing.delete(u.id); }
+  });
+  r.delete('/uploads/:id', async (req, res) => {
+    const u = upload(req.params.id);
+    await storage.abortUpload(u.key, u.storage_id);
+    db.run('DELETE FROM uploads WHERE id = ?', u.id);
+    res.json({ ok: true });
+  });
+
+  // Share links
+  const shareJson = (s) => ({
+    id: s.id, token: s.token, title: s.title, url: `${config.appUrl}/s/${s.token}`, project_id: s.project_id, folder_id: s.folder_id, asset_id: s.asset_id,
+    has_password: !!s.password_hash, expires_at: s.expires_at, allow_download: !!s.allow_download, allow_comments: !!s.allow_comments, allow_approve: !!s.allow_approve,
+    views: s.views, last_viewed_at: s.last_viewed_at, created_at: s.created_at,
+  });
+  const shareFields = (b) => {
+    const o = {};
+    if ('title' in b) o.title = text(b.title, 'The link title');
+    if ('password' in b) o.password_hash = b.password ? hashPassword(text(b.password, 'The password')) : null;
+    if ('expires_at' in b) {
+      if (b.expires_at !== null && !Number.isSafeInteger(b.expires_at)) throw bad('That date is not valid.');
+      o.expires_at = b.expires_at;
+    }
+    for (const k of ['allow_download', 'allow_comments', 'allow_approve']) if (k in b) o[k] = b[k] ? 1 : 0;
+    return o;
+  };
+  r.get('/shares', (_req, res) => {
+    res.json({ shares: db.all('SELECT s.*, p.name project FROM shares s JOIN projects p ON p.id = s.project_id WHERE p.deleted_at IS NULL ORDER BY s.created_at DESC').map((s) => ({ ...shareJson(s), project: s.project })) });
+  });
+  r.post('/shares', (req, res) => {
+    const b = req.body;
+    const a = b.asset_id ? model.asset(b.asset_id) : null, f = !a && b.folder_id ? model.folder(b.folder_id) : null;
+    const project = model.project(a?.project_id ?? f?.project_id ?? b.project_id);
+    res.json(shareJson(db.insert('shares', {
+      id: newId(), token: newId(18), title: a?.name ?? f?.name ?? project.name, project_id: project.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
+      password_hash: null, expires_at: null, allow_download: 0, allow_comments: 1, allow_approve: 1, views: 0, last_viewed_at: null, created_at: Date.now(), ...shareFields(b),
+    })));
+  });
+  r.patch('/shares/:id', (req, res) => {
+    if (!db.get('SELECT 1 FROM shares WHERE id = ?', req.params.id)) throw missing('That link was already deleted.');
+    const o = shareFields(req.body), k = Object.keys(o);
+    if (k.length) db.run(`UPDATE shares SET ${k.map((c) => `${c} = ?`)} WHERE id = ?`, ...Object.values(o), req.params.id);
+    res.json(shareJson(db.get('SELECT * FROM shares WHERE id = ?', req.params.id)));
+  });
+  r.delete('/shares/:id', (req, res) => { db.run('DELETE FROM shares WHERE id = ?', req.params.id); res.json({ ok: true }); });
+
+  // Trash
+  const TABLE = { project: 'projects', folder: 'folders', asset: 'assets' };
+  const table = (t) => { if (!Object.hasOwn(TABLE, t)) throw missing(); return TABLE[t]; };
+  r.post('/trash/:type/:id', (req, res) => {
+    db.run(`UPDATE ${table(req.params.type)} SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, Date.now(), req.params.id);
+    res.json({ ok: true });
+  });
+  r.post('/trash/:type/:id/restore', (req, res) => {
+    const { type, id } = req.params;
+    const row = db.get(`SELECT * FROM ${table(type)} WHERE id = ?`, id);
+    if (!row) throw missing('That was already deleted forever.');
+    if (type !== 'project') {
+      const up = type === 'asset' ? row.folder_id : row.parent_id;
+      const p = db.get('SELECT * FROM projects WHERE id = ?', row.project_id);
+      const blocked = p.deleted_at ? p : model.folderChain(up).find((f) => f.deleted_at);
+      if (blocked) throw bad(`Restore “${blocked.name}” first. This was inside it.`);
+    }
+    db.run(`UPDATE ${table(type)} SET deleted_at = NULL WHERE id = ?`, id);
+    res.json({ ok: true });
+  });
+  r.delete('/trash/:type/:id', async (req, res) => {
+    const { type, id } = req.params;
+    if (!db.get(`SELECT 1 FROM ${table(type)} WHERE id = ? AND deleted_at IS NOT NULL`, id)) throw missing('That is not in the trash.');
+    await model.purge(type, id);
+    res.json({ ok: true });
+  });
+  r.get('/trash', (_req, res) => {
+    const q = (type, t, cols) => db.all(`SELECT '${type}' type, id, name, deleted_at, ${cols} FROM ${t} x WHERE deleted_at IS NOT NULL`);
+    const inP = '(SELECT name FROM projects p WHERE p.id = x.project_id) project';
+    res.json({ days: config.trashDays, items: [
+      ...q('project', 'projects', 'NULL project'), ...q('folder', 'folders', inP),
+      ...q('asset', 'assets', `${inP}, (SELECT sum(size + extra_size) FROM versions v WHERE v.asset_id = x.id) bytes`),
+    ].sort((a, b) => b.deleted_at - a.deleted_at) });
+  });
+
+  return r;
+}

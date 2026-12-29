@@ -1,0 +1,17 @@
+name: green-vault
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    env_file: ../.env
+    volumes: [data:/data]
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${SITE:?run deploy/install.sh} --to app:3000
+    volumes: [caddy:/data]
+volumes:
+  data:
+  caddy:
