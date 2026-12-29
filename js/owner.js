@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, SCENES, scenes, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, SCENES, STYLES, scenes, readLook, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
 import { addFiles, addTree, readDrop, uploadDone, UploadTray, Arriving, uploading, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -77,13 +77,14 @@ const ORDER = { updated: (a, b) => b.updated_at - a.updated_at, name: (a, b) => 
 
 const pictureOf = (p) => p.cover && fileUrl('', 'thumb', { id: p.cover, thumb: p.cover });
 function CoverDialog({ p, look, picture, onClose }) {
-  const [on, set] = useState(p.look), auto = useRef(scenes([{ id: p.id }]).get(p.id)).current, spot = look[1];
+  const [on, set] = useState(p.look ?? null), mine = readLook(on), [colour, spot, style] = [mine.colour ?? look.auto[0], look.auto[1], mine.style ?? look.auto[2]];
   const pick = (v) => { set(v); patch(`/projects/${p.id}`, { look: v }).catch(fail); };
-  return html`<${Dialog} title="Change cover" onClose=${onClose}><p class="muted">Pick a colour for “${p.name}”${picture ? ', or use a picture from it' : ''}.</p>
-    <div class="covers" role="group" aria-label="Covers">${SCENES.map(([name], i) => html`<button key=${i} aria-pressed=${on === String(i)} onClick=${() => pick(String(i))}><span class="mini-art"><${Art} id=${p.id} look=${[i, spot]} still=${on !== String(i)} /></span>${name}</button>`)}
-      ${picture && html`<button aria-pressed=${on === 'picture'} onClick=${() => pick('picture')}><span class="mini-art"><img class="cover-pic" src=${picture} alt="" /></span>Picture</button>`}
-      <button aria-pressed=${on == null} onClick=${() => pick(null)}><span class="mini-art any"><${Art} still id=${p.id} look=${[auto[0], spot]} /></span>Automatic</button></div>
-    <footer><button class="btn primary" onClick=${onClose}>Done</button></footer><//>`;
+  const save = (c, s) => pick(`${c ?? ''}${s == null ? '' : `-${STYLES[s][0]}`}` || null);
+  return html`<${Dialog} title="Change cover" onClose=${onClose}>
+    <div class="covers" role="group" aria-label="Cover">${STYLES.map(([key, name], i) => { const yes = on !== 'picture' && i === style; return html`<button key=${key} aria-pressed=${yes} onClick=${() => save(mine.colour, i)}><span class="mini-art"><${Art} id=${p.id} look=${[colour, spot, i]} still=${!yes} /></span>${name}</button>`; })}
+      ${picture && html`<button aria-pressed=${on === 'picture'} onClick=${() => pick('picture')}><span class="mini-art"><img class="cover-pic" src=${picture} alt="" /></span>From project</button>`}</div>
+    <div class="dots" role="group" aria-label="Colour">${[0, 8, 9, 2, 1, 3, 5, 6, 7, 4].map((i) => html`<button key=${i} title=${SCENES[i][0]} aria-label=${SCENES[i][0]} aria-pressed=${on !== 'picture' && i === colour} style=${{ '--a': SCENES[i][2], '--b': SCENES[i][1] }} onClick=${() => save(i, mine.style)}></button>`)}</div>
+    <footer><button class="btn" disabled=${on == null} onClick=${() => pick(null)}>Choose for me</button><button class="btn primary" onClick=${onClose}>Done</button></footer><//>`;
 }
 
 function Home({ setDialog, close, me, newProject, upload, search }) {

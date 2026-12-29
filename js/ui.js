@@ -206,34 +206,57 @@ export function AssetCard({ a, base, href, menu, drag, note }) {
       <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
   </article>`;
 }
-// Cover art for projects and folders: a vault dial that turns slowly while its rings open outwards.
-// Each scene is [name, shade, colour, light].
+// Cover art for projects and folders: six small moving scenes about a vault, film and green things.
+// Each colour is [name, shade, colour, light].
 export const SCENES = [
   ['Emerald', '#0d3d31', '#23a673', '#a9f5cc'], ['Lagoon', '#0d3646', '#2596aa', '#aef0ea'], ['Moss', '#23432a', '#6fae58', '#e4f7a8'], ['Ocean', '#152f55', '#3b84c4', '#aee0fb'],
   ['Gold', '#40311a', '#b8934a', '#fbe6ae'], ['Slate', '#27304a', '#6a84b4', '#cfe0f8'], ['Plum', '#35224e', '#8a62bd', '#e4c6fb'], ['Coral', '#4d2528', '#c96a5c', '#ffd2b8'],
+  ['Forest', '#0a2a20', '#1b7450', '#8fe3b4'], ['Mint', '#12463f', '#3dbb98', '#d2ffe9'],
 ];
+const BRAND = [0, 1, 2, 8, 9]; // the greens, for covers nobody picked a colour for
+export const STYLES = [['dial', 'Dial'], ['lens', 'Lens'], ['reel', 'Reel'], ['leaf', 'Leaves'], ['cut', 'Timeline'], ['door', 'Vault door']];
 const SPOTS = [[64, 38], [32, 34], [73, 46], [50, 30], [27, 46]]; // clear of the name and the corner icons
 const mix = (s) => [...s].reduce((n, c) => Math.imul(n ^ c.codePointAt(0), 16777619) >>> 0, 2166136261);
-const lookOf = (id) => [(mix(id) >>> 7) % 7, (mix(id) >>> 12) % SPOTS.length];
-// Picks colours and a place for the dial from the id, so they stay the same, but never those of the two before it.
+const POOLS = [BRAND.length, SPOTS.length, STYLES.length];
+const lookOf = (id) => [7, 12, 17].map((shift, i) => (mix(id) >>> shift) % POOLS[i]);
+const dress = ([c, spot, style]) => [BRAND[c], spot, style];
+// A cover somebody picked is saved as its colour, its scene, or both: "3", "-reel" or "3-reel".
+export const readLook = (own) => { const [c, name] = String(own ?? '').split('-'), style = STYLES.findIndex(([k]) => k === name); return { colour: c !== '' && SCENES[c] ? Number(c) : null, style: style < 0 ? null : style }; };
+// Picks colours, a place and a scene for each one from its id, so they stay the same, but never those of the two before it.
 export function scenes(list) {
   const out = new Map(), last = [];
   for (const { id, look: own } of [...list].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0) || (a.id < b.id ? -1 : 1))) {
-    const look = lookOf(id).map((n, i) => { const all = [7, SPOTS.length][i]; while (last.some((x) => x[i] === n)) n = (n + 1) % all; return n; });
-    if (SCENES[own]) look[0] = Number(own);
-    out.set(id, look); last.push(look); if (last.length > 2) last.shift();
+    const pick = lookOf(id).map((n, i) => { while (last.some((x) => x[i] === n)) n = (n + 1) % POOLS[i]; return n; }), auto = dress(pick), mine = readLook(own);
+    out.set(id, Object.assign([mine.colour ?? auto[0], auto[1], mine.style ?? auto[2]], { auto }));
+    last.push(pick); if (last.length > 2) last.shift();
   }
   return out;
 }
+const around = (n, draw) => Array.from({ length: n }, (_, i) => draw((i * 2 * Math.PI) / n, i));
+const at = (r, a) => `${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}`;
+const layer = (cls, body, box = '-100 -100 200 200') => html`<svg class=${cls} viewBox=${box}>${body}</svg>`;
 // Every ring is STEP times the size of the one inside it, so growing them all by one step loops without a jump.
 const STEP = 1.26, RINGS = Array.from({ length: 11 }, (_, i) => 13 * STEP ** i);
-const TICKS = Array.from({ length: 48 }, (_, i) => { const a = (i * Math.PI) / 24, r = i % 4 ? 37.5 : 34.5; return `M${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}L${(41 * Math.cos(a)).toFixed(1)} ${(41 * Math.sin(a)).toFixed(1)}`; }).join('');
+const rings = layer('art-rings', RINGS.map((r) => html`<circle r=${r.toFixed(2)} stroke-width=${(r * 0.0085).toFixed(3)} />`));
+const TICKS = around(48, (a, i) => `M${at(i % 4 ? 37.5 : 34.5, a)}L${at(41, a)}`).join('');
+const VEINS = [24, 42, 60, 78, 94].map((y) => { const w = 27 * Math.sin((y / 124) * Math.PI); return `M0-${y}L${w.toFixed(1)}-${y + 13}M0-${y}L-${w.toFixed(1)}-${y + 13}`; }).join('');
+// One stretch of an edit, 200 wide. It is drawn twice so that it can slide past for ever.
+const CLIPS = [[2, 46], [51, 30], [84, 62], [149, 48]], OVER = [[24, 34], [98, 26], [164, 28]];
+const SOUND = Array.from({ length: 50 }, (_, i) => { const a = (i / 50) * 2 * Math.PI, h = 2 + 7 * Math.abs(Math.sin(a * 3) * Math.cos(a * 5 + 1)) + 4 * Math.abs(Math.sin(a * 11)); return `M${i * 4 + 2} ${(61 - h).toFixed(1)}V${(61 + h).toFixed(1)}`; }).join('');
+const stretch = (x) => html`<g transform=${`translate(${x})`}>${OVER.map(([l, w]) => html`<rect class="over" x=${l} y="0" width=${w} height="15" rx="3" />`)}${CLIPS.map(([l, w]) => html`<rect x=${l} y="19" width=${w} height="24" rx="3.5" /><path d=${`M${l + 5} 38H${l + w - 5}`} />`)}<path class="sound" d=${SOUND} /></g>`;
+const FILM = Array.from({ length: 24 }, (_, i) => html`<rect x=${i * 10 + 3} y="3" width="4.5" height="3.5" rx="1" /><rect x=${i * 10 + 3} y="33.5" width="4.5" height="3.5" rx="1" />${i % 3 === 0 && html`<rect class="frame" x=${i * 10 + 1.5} y="9.5" width="27" height="21" rx="2" />`}`);
+const DRAW = [
+  () => html`${rings}${layer('art-dial', html`<circle class="face" r="43" /><path d=${TICKS} /><circle r="28" /><path class="notch" d="M0-42V-33" /><path class="spoke" d="M0 0V-17M0 0L14.7 8.5M0 0L-14.7 8.5" /><circle class="spoke" r="17" />`)}`,
+  () => html`<span class="art-lens">${around(7, (_, i) => html`<i style=${{ '--at': `${(i * 360) / 7}deg` }}></i>`)}</span>${layer('art-barrel', html`<circle r="50" /><circle r="55" /><path d=${around(28, (a) => `M${at(51.5, a)}L${at(53.5, a)}`).join('')} />`)}`,
+  () => html`${layer('art-film', FILM, '0 0 240 40')}${layer('art-reel', html`<circle class="face" r="46" /><circle r="41" />${around(5, (a) => { const [x, y] = at(25, a).split(' '); return html`<circle class="hole" cx=${x} cy=${y} r="10.5" />`; })}<circle class="hub" r="6" />`)}`,
+  () => around(5, (_, i) => layer(`art-leaf l${i}`, html`<path d="M0 0C-37-28-34-88 0-124C34-88 37-28 0 0Z" /><path class="vein" d=${`M0 0V-114${VEINS}`} />`, '-100 -130 200 140')),
+  () => html`${layer('art-cut', html`${stretch(0)}${stretch(200)}`, '0 0 400 76')}<i class="art-head"></i>`,
+  () => html`${layer('art-frame', html`<circle r="58" /><path d=${around(8, (a) => `M${at(58, a - 0.13)}L${at(66, a - 0.11)}M${at(58, a + 0.13)}L${at(66, a + 0.11)}`).join('')} />`)}${layer('art-bolts', html`<path d=${around(8, (a) => `M${at(38, a)}L${at(61, a)}`).join('')} />`)}${layer('art-door', html`<circle r="47" /><circle class="line" r="40" />${around(16, (a) => { const [x, y] = at(43.5, a).split(' '); return html`<circle class="rivet" cx=${x} cy=${y} r="1.1" />`; })}`)}${layer('art-handle', html`<circle r="19" /><path d=${around(4, (a) => `M0 0L${at(29, a)}`).join('')} />${around(4, (a) => { const [x, y] = at(29, a).split(' '); return html`<circle class="knob" cx=${x} cy=${y} r="3.6" />`; })}`)}`,
+];
 export function Art({ id, look, still }) {
-  const [colours, spot] = look ?? lookOf(id), [, deep, mid, light] = SCENES[colours], [x, y] = SPOTS[spot];
-  return html`<span class="art-bg ${still ? 'still' : ''}" aria-hidden="true" style=${{ '--deep': deep, '--mid': mid, '--light': light, '--x': `${x}%`, '--y': `${y}%`, '--late': `${-(mix(id) % 40)}s` }}>
-    <i class="art-glow"></i><i class="art-sheen"></i>
-    <svg class="art-rings" viewBox="-100 -100 200 200">${RINGS.map((r) => html`<circle r=${r.toFixed(2)} stroke-width=${(r * 0.0085).toFixed(3)} />`)}</svg>
-    <svg class="art-dial" viewBox="-100 -100 200 200"><circle class="face" r="43" /><path d=${TICKS} /><circle r="28" /><path class="notch" d="M0-42V-33" /><path class="spoke" d="M0 0V-17M0 0L14.7 8.5M0 0L-14.7 8.5" /><circle class="spoke" r="17" /></svg></span>`;
+  const [colours, spot, style] = look ?? dress(lookOf(id)), [, deep, mid, light] = SCENES[colours], [sx, sy] = SPOTS[spot];
+  const big = style === 1 || style === 2 || style === 5, x = big ? Math.min(62, Math.max(33, sx)) : sx, y = big ? Math.min(42, Math.max(35, sy)) : sy; // the larger ones stay whole
+  return html`<span class="art-bg ${STYLES[style][0]} ${still ? 'still' : ''}" aria-hidden="true" style=${{ '--deep': deep, '--mid': mid, '--light': light, '--x': `${x}%`, '--y': `${y}%`, '--late': `${-(mix(id) % 40)}s` }}><i class="art-glow"></i><i class="art-sheen"></i>${DRAW[style]()}</span>`;
 }
 export function Tile({ id, look, picture, name, sub, foot, href, chips, menu, cls = '', drop }) {
   return html`<article class="card tile ${cls}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${name} />
