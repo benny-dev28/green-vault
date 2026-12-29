@@ -50,6 +50,16 @@ export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many
 export const STATUS = { review: 'Needs review', changes: 'Changes requested', approved: 'Approved' };
 export const Status = ({ s }) => html`<span class="status ${s}">${STATUS[s]}</span>`;
 
+// ---- small choices remembered in this browser
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem('prefs')) || {}; } catch { /* storage is off */ }
+export const prefs = () => saved;
+export function setPref(k, v) {
+  saved = { ...saved, [k]: v };
+  try { localStorage.setItem('prefs', JSON.stringify(saved)); } catch { /* it still applies until the page closes */ }
+  dispatchEvent(new Event('prefs'));
+}
+
 // ---- brand
 export const Logo = ({ size = 28 }) => html`<svg class="logo" width=${size} height=${size} viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2fc87a" /><g fill="none" stroke="#08140d" stroke-width="2.6" stroke-linecap="round"><circle cx="16" cy="16" r="8.2" /><path d="M16 16V11.6M16 16l3.8 2.2M16 16l-3.8 2.2" /></g></svg>`;
 // The last word of the name is set in green.
@@ -57,6 +67,9 @@ export const Wordmark = () => { const w = APP.split(' '), last = w.length > 1 ? 
 
 // ---- icons
 const P = {
+  home: '<path d="M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.250a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.730l-.22.380a2 2 0 0 0 .73 2.73l.15.100a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.090a2 2 0 0 0-.73 2.73l.22.380a2 2 0 0 0 2.73.730l.15-.08a2 2 0 0 1 2 0l.43.250a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.080a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.080a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
   pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -95,7 +108,7 @@ export function Dialog({ title, onClose, children }) {
     <div class="dialog-in"><header><h2>${title}</h2><button class="icon-btn" aria-label="Close" onClick=${onClose}><${Icon} i="x" /></button></header>${children}</div>
   </dialog>`;
 }
-export function NameDialog({ title, label, value = '', action, onSave, onClose }) {
+export function NameDialog({ title, label, value = '', action, onSave, onClose, cancel = onClose }) {
   const [v, set] = useState(value), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const ref = useRef();
   useEffect(() => { ref.current.focus(); ref.current.select(); }, []);
@@ -103,10 +116,10 @@ export function NameDialog({ title, label, value = '', action, onSave, onClose }
     e.preventDefault(); setBusy(true);
     try { await onSave(v); onClose(); } catch (x) { setErr(x.message); setBusy(false); }
   };
-  return html`<${Dialog} title=${title} onClose=${onClose}><form onSubmit=${save}>
+  return html`<${Dialog} title=${title} onClose=${cancel}><form onSubmit=${save}>
     <label class="field">${label}<input ref=${ref} value=${v} maxlength="200" onInput=${(e) => set(e.target.value)} /></label>
     ${err && html`<p class="error" role="alert">${err}</p>`}
-    <footer><button type="button" class="btn" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${busy || !v.trim()}>${action}</button></footer>
+    <footer><button type="button" class="btn" onClick=${cancel}>Cancel</button><button class="btn primary" disabled=${busy || !v.trim()}>${action}</button></footer>
   </form><//>`;
 }
 export function Confirm({ title, children, action, onYes, onClose }) {
@@ -144,7 +157,7 @@ export function useLoad(fn, deps) {
 }
 export const Loading = ({ error }) => html`<div class="state">${error ? html`<p>${error.message}</p>` : html`<span class="spin" aria-label="Loading"></span>`}</div>`;
 
-export function AssetCard({ a, base, href, menu, drag }) {
+export function AssetCard({ a, base, href, menu, drag, note }) {
   const v = a.version;
   return html`<article class="card asset" ...${drag}>
     <${Link} href=${href} class="card-link" aria-label=${a.name} />
@@ -153,7 +166,7 @@ export function AssetCard({ a, base, href, menu, drag }) {
       ${v.duration ? html`<span class="dur">${clock(v.duration)}</span>` : ''}
       ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}</div>
     <div class="card-body"><h3 title=${a.name}>${a.name}</h3>${menu}
-      <p>${a.status === 'review' ? html`<span>${bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
+      <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
   </article>`;
 }
 export const FolderCard = ({ f, href, menu, drop }) => html`<article class="card folder" ...${drop}>

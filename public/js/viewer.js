@@ -1,5 +1,5 @@
 // The review screen, used by both the owner and clients. `base` is the API prefix.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, clock, timecode, ago, bytes, fail, toast, go, fileUrl, download } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, clock, timecode, ago, bytes, fail, toast, go, fileUrl, download, prefs } from './ui.js';
 
 const saved = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch { /* private mode */ } return ''; };
 
@@ -117,7 +117,7 @@ function Screen({ v, base, media, shown, drawing, setStrokes, strokes, toggle, p
     : v.kind === 'pdf' ? html`<iframe src=${src} title=${v.filename}></iframe>`
     : v.kind === 'audio' ? html`<div class="state"><${Icon} i="audio" size="64" /></div><audio ref=${media} src=${src} preload="metadata" onError=${onError}></audio>`
     : size && html`<div class="frame" style=${{ width: size.w + 'px', height: size.h + 'px' }}>
-        ${v.kind === 'video' ? html`<video ref=${media} src=${src} playsinline preload="auto" onError=${onError}
+        ${v.kind === 'video' ? html`<video ref=${media} src=${src} loop=${!!prefs().loop} playsinline preload="auto" onError=${onError}
             onLoadedMetadata=${(e) => { if (e.target.videoWidth) setNatural(e.target.videoWidth / e.target.videoHeight); setTime(e.target.currentTime); }}></video>`
           : html`<img src=${src} alt=${v.filename} onError=${() => setBroken(true)} onLoad=${(e) => setNatural(e.target.naturalWidth / e.target.naturalHeight)} />`}
         ${visual && html`<canvas ref=${canvas} class=${drawing ? 'pen' : ''} ...${pen}></canvas>`}
@@ -162,7 +162,7 @@ function Controls({ v, media, time, setTime, seek, toggle, full, comments, activ
 }
 
 function Comments({ comments, v, base, perms, active, pick, timed, reload }) {
-  const [show, setShow] = useState(false), [replyTo, setReply] = useState(null);
+  const [show, setShow] = useState(!!prefs().resolved), [replyTo, setReply] = useState(null);
   const tops = comments.filter((c) => !c.parent_id).sort((x, y) => (x.t ?? -1) - (y.t ?? -1) || x.created_at - y.created_at);
   const open = tops.filter((c) => !c.resolved), done = tops.length - open.length;
   const list = show ? tops : open;

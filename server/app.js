@@ -17,7 +17,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export async function createApp(config, log = console.log) {
   const db = openDb(config.dataDir);
   const storage = config.storage === 's3' ? await s3Storage(config.s3) : localStorage(config.dataDir);
-  const model = makeModel({ db, storage });
+  const model = makeModel({ db, storage, ownerName: config.ownerName });
   const worker = mediaWorker({ db, storage, config, log });
   const ctx = { db, storage, model, worker, config, log };
   const upkeep = maintenance(ctx);

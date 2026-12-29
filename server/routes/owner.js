@@ -36,16 +36,33 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   r.get('/me', (_req, res) => {
     const u = db.get('SELECT coalesce(sum(size + extra_size), 0) bytes, count(*) files FROM versions');
     const seen = Number(db.kv('activity_seen') || 0);
-    res.json({ edit: true, write: true, name: config.ownerName, storage: storage.type, used: u.bytes, files: u.files, unseen: db.get('SELECT count(*) c FROM events WHERE id > ?', seen).c });
+    res.json({ edit: true, write: true, name: model.ownerName(), storage: storage.type, used: u.bytes, files: u.files, unseen: db.get('SELECT count(*) c FROM events WHERE id > ?', seen).c });
   });
 
   r.get('/activity', (_req, res) => {
     const seen = Number(db.kv('activity_seen') || 0);
     const events = db.all(`SELECT e.*, a.name asset, p.name project FROM events e JOIN assets a ON a.id = e.asset_id JOIN projects p ON p.id = e.project_id
-      WHERE a.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY e.id DESC LIMIT 60`).map((e) => ({ ...e, unseen: e.id > seen }));
+      WHERE a.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY e.id DESC LIMIT 60`).map((e) => ({ ...e, unseen: e.id > seen, version: model.versionJson(model.latest(e.asset_id)) }));
     res.json({ events });
   });
   r.post('/activity/seen', (_req, res) => { db.kv('activity_seen', db.get('SELECT coalesce(max(id), 0) m FROM events').m); res.json({ ok: true }); });
+
+  r.patch('/settings', (req, res) => { db.kv('owner_name', text(req.body.name, 'Your name', 60)); res.json({ ok: true }); });
+
+  // Finding things. Anything in the trash, or inside something in the trash, is left out.
+  const found = (rows, limit, look) => { const out = []; for (const x of rows) { try { out.push(look(x)); } catch { continue; } if (out.length === limit) break; } return out; };
+  const withProject = (a) => { const live = model.asset(a.id); return { ...model.assetCard(live), project: model.project(live.project_id).name }; };
+  r.get('/recent', (_req, res) => { res.json({ assets: found(db.all('SELECT id FROM assets WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200'), 10, withProject) }); });
+  r.get('/search', (req, res) => {
+    const like = `%${text(req.query.q, 'The search', 100).replace(/[\\%_]/g, '\\$&')}%`;
+    const by = (table) => db.all(`SELECT * FROM ${table} WHERE deleted_at IS NULL AND name LIKE ? ESCAPE '\\' ORDER BY name COLLATE NOCASE LIMIT 200`, like);
+    res.json({
+      projects: found(by('projects'), 6, (p) => ({ id: p.id, name: p.name, files: db.get('SELECT count(*) c FROM assets WHERE project_id = ? AND deleted_at IS NULL', p.id).c })),
+      folders: found(by('folders'), 6, (f) => ({ id: model.folder(f.id).id, name: f.name, project_id: f.project_id, project: model.project(f.project_id).name })),
+      assets: found(by('assets'), 12, withProject),
+      comments: found(db.all("SELECT c.*, v.asset_id FROM comments c JOIN versions v ON v.id = c.version_id WHERE c.body LIKE ? ESCAPE '\\' ORDER BY c.created_at DESC LIMIT 200", like), 6, (c) => ({ asset_id: c.asset_id, asset: model.asset(c.asset_id).name, body: c.body.slice(0, 140), author: c.author })),
+    });
+  });
 
   // Projects
   r.get('/projects', (_req, res) => {
@@ -137,7 +154,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   // Comments
   r.get('/versions/:id/comments', (req, res) => { res.json({ comments: model.comments(model.version(req.params.id).id) }); });
   r.post('/versions/:id/comments', (req, res) => {
-    model.addComment(model.version(req.params.id), req.body, { name: config.ownerName, is_owner: true });
+    model.addComment(model.version(req.params.id), req.body, { name: model.ownerName(), is_owner: true });
     res.json({ ok: true });
   });
   const comment = (id) => { const c = db.get('SELECT * FROM comments WHERE id = ?', id); if (!c) throw missing('That comment was already deleted.'); return c; };

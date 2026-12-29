@@ -176,6 +176,27 @@ test('new versions replace what clients see', async () => {
   await settle();
 });
 
+test('search, recent files and settings', async () => {
+  const find = async (q) => (await owner('GET', `/api/search?q=${encodeURIComponent(q)}`)).json;
+  const a = await find('CLIP');
+  assert.deepEqual(a.assets.map((x) => [x.name, x.project]), [['clip.mp4', 'Harbour film']]);
+  assert.deepEqual((await find('harb')).projects.map((p) => p.name), ['Harbour film']);
+  assert.deepEqual((await find('day')).folders.map((f) => f.id), [sub.id]);
+  assert.equal((await find('trim this')).comments[0].author, 'Mara');
+  assert.equal((await find('%')).assets.length, 0, 'wildcards are taken literally');
+  assert.equal((await owner('GET', '/api/search?q=')).status, 400);
+  assert.equal((await owner('GET', '/api/recent')).json.assets[0].name, 'clip.mp4');
+  assert.ok((await owner('GET', '/api/activity')).json.events[0].version.id);
+  assert.equal((await client()('GET', '/api/search?q=clip')).status, 401);
+  assert.equal((await owner('PATCH', '/api/settings', { name: '  ' })).status, 400);
+  await owner('PATCH', '/api/settings', { name: 'Benny' });
+  assert.equal((await owner('GET', '/api/me')).json.name, 'Benny');
+  await owner('POST', `/api/trash/folder/${folder.id}`);
+  assert.equal((await find('clip')).assets.length, 0, 'things inside a trashed folder are not found');
+  assert.ok((await owner('GET', '/api/recent')).json.assets.every((x) => x.name !== 'clip.mp4'));
+  await owner('POST', `/api/trash/folder/${folder.id}/restore`);
+});
+
 test('trash hides, restores and finally frees storage', async () => {
   const v = (await owner('GET', `/api/assets/${clip}`)).json.version;
   const share = (await owner('POST', '/api/shares', { asset_id: clip, project_id: project.id })).json;

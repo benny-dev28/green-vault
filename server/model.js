@@ -3,8 +3,9 @@ import { bad, missing, newId, inlineType, disposition, text } from './lib.js';
 
 export const STATUSES = ['review', 'changes', 'approved'];
 
-export function model({ db, storage }) {
+export function model({ db, storage, ownerName }) {
   const m = {
+    ownerName: () => db.kv('owner_name') || ownerName,
     folderChain(id) { // the folder itself first, then each parent
       const out = [];
       while (id) { const f = db.get('SELECT * FROM folders WHERE id = ?', id); if (!f) break; out.push(f); id = f.parent_id; }

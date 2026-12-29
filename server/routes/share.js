@@ -26,7 +26,7 @@ export function shareRoutes({ db, model, config }) {
     if (!open(req)) return res.json({ locked: true });
     db.run('UPDATE shares SET views = views + 1, last_viewed_at = ? WHERE id = ?', Date.now(), s.id);
     res.json({
-      title: s.title, from: config.ownerName, asset_id: s.asset_id, root: s.folder_id,
+      title: s.title, from: model.ownerName(), asset_id: s.asset_id, root: s.folder_id,
       allow_download: !!s.allow_download, allow_comments: !!s.allow_comments, allow_approve: !!s.allow_approve,
     });
   });

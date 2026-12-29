@@ -3,6 +3,7 @@
 Your own cloud storage for video, with client review. Upload footage and cuts, organise them in projects,
 send a link, and get comments pinned to the exact frame.
 
+- A sidebar with home, search across projects, files and comments (press `/`), notifications, settings, and upload from anywhere. On phones it becomes a bar along the bottom.
 - Files of any type up to 5 TB each, uploaded in parts. A dropped connection resumes; adding the same file again picks up where it stopped.
 - Projects, nested folders, whole-folder upload, drag to move, versions, trash with restore.
 - Frame-accurate player with timecode, drawing on the picture, replies, resolved comments, and private notes only you see.

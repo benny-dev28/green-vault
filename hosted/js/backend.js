@@ -85,6 +85,7 @@ const card = (f) => ({
   id: f.id, name: f.name, status: status(f), folder_id: f.folder_id, project_id: f.project_id, updated_at: f.updated_at, version: versionJson(latest(f)),
   comments: notes(latest(f).id).filter((c) => !c.resolved && !c.parent_id).length,
 });
+const withProject = (f) => ({ ...card(f), project: mem.projects.get(f.project_id).name });
 const crumbs = (id) => chain(id).reverse().map(({ id: i, name }) => ({ id: i, name }));
 const inside = (projectId, folderId) => all('files', (f) => f.project_id === projectId && (f.folder_id ?? null) === folderId && !f.deleted_at).sort(byName);
 const size = (f) => f.versions.reduce((s, v) => s + v.size + (v.thumb_size || 0), 0);
@@ -122,7 +123,7 @@ function events() {
   const seen = mem.mine.get('seen')?.at ?? 0, out = [];
   for (const f of mem.files.values()) {
     if (!alive(f, f.folder_id)) continue;
-    const add = (type, by, at, detail) => { if (by !== uid) out.push({ type, by, asset_id: f.id, asset: f.name, project: mem.projects.get(f.project_id).name, detail, created_at: at, unseen: at > seen }); };
+    const add = (type, by, at, detail) => { if (by !== uid) out.push({ type, by, asset_id: f.id, asset: f.name, version: versionJson(latest(f)), project: mem.projects.get(f.project_id).name, detail, created_at: at, unseen: at > seen }); };
     const ids = f.versions.map((v) => v.id);
     for (const c of mem.comments.values()) if (ids.includes(c.version_id)) add('comment', c.by, c.created_at, c.body.slice(0, 200));
     const d = mem.decisions.get(f.id);
@@ -134,9 +135,23 @@ function events() {
 // ---- the same addresses the server answers
 const TYPES = { project: 'projects', folder: 'folders', asset: 'files' };
 const routes = [
-  ['GET /me', () => ({ ...can, used: usage?.bytes ?? [...mem.files.values()].reduce((s, f) => s + size(f), 0), max: usage?.maxBytes, files: mem.files.size, unseen: events().filter((e) => e.unseen).length })],
+  ['GET /me', async () => ({ ...can, name: uid ? (await people([uid]))(uid) : '', used: usage?.bytes ?? [...mem.files.values()].reduce((s, f) => s + size(f), 0), max: usage?.maxBytes, files: mem.files.size, unseen: events().filter((e) => e.unseen).length })],
   ['GET /activity', async () => { const list = events(), name = await people(list.map((e) => e.by)); return { events: list.map((e) => ({ ...e, actor: name(e.by) })) }; }],
   ['POST /activity/seen', async () => { if (uid && events().some((e) => e.unseen)) await save('mine', { id: 'seen', at: Date.now() }); }],
+  ['GET /recent', () => ({ assets: all('files', (f) => alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at).slice(0, 10).map(withProject) })],
+  ['GET /search', async (_, __, q) => {
+    const want = (q.get('q') || '').trim().toLowerCase(), has = (s) => s.toLowerCase().includes(want);
+    if (!want) return { projects: [], folders: [], assets: [], comments: [] };
+    const live = all('files', (f) => alive(f, f.folder_id)), owner = new Map(live.flatMap((f) => f.versions.map((v) => [v.id, f])));
+    const said = [...mem.comments.values(), ...mem.mine.values()].filter((c) => c.body && has(c.body) && owner.has(c.version_id)).sort((a, b) => b.created_at - a.created_at).slice(0, 6);
+    const name = await people(said.map((c) => c.by ?? uid));
+    return {
+      projects: all('projects', (p) => !p.deleted_at && has(p.name)).sort(byName).slice(0, 6).map((p) => ({ id: p.id, name: p.name, files: live.filter((f) => f.project_id === p.id).length })),
+      folders: all('folders', (f) => alive(f, f.parent_id) && has(f.name)).sort(byName).slice(0, 6).map((f) => ({ id: f.id, name: f.name, project_id: f.project_id, project: mem.projects.get(f.project_id).name })),
+      assets: live.filter((f) => has(f.name)).sort(byName).slice(0, 12).map(withProject),
+      comments: said.map((c) => ({ asset_id: owner.get(c.version_id).id, asset: owner.get(c.version_id).name, body: c.body.slice(0, 140), author: name(c.by ?? uid) })),
+    };
+  }],
   ['GET /projects', () => ({ projects: all('projects', (p) => !p.deleted_at).sort((a, b) => b.created_at - a.created_at).map((p) => {
     const fs = all('files', (f) => f.project_id === p.id && alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at);
     return { id: p.id, name: p.name, created_at: p.created_at, files: fs.length, bytes: fs.reduce((s, f) => s + size(f), 0), cover: fs.map((f) => latest(f).thumb).find(Boolean) ?? null };
