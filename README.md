@@ -95,7 +95,7 @@ npm run build:hosted
 1. Create a Supabase project, run the file in `supabase/migrations/`, and deploy `supabase/functions/signup` with JWT checking off (it runs before anyone is signed in).
 2. Put the project's URL and publishable key in `cloud/config.js`. Both are meant to be public.
 3. In Supabase, set Authentication → URL Configuration → Site URL to the website's address, so password reset links work.
-4. Build, and publish `dist-cloud/`.
+4. Publish `dist-cloud/` to any static host. For GitHub Pages, run `bash scripts/publish-site.sh`, then choose the `gh-pages` branch in the repository's Settings → Pages.
 
 It is a personal vault: the first person to sign up owns it, and sign-up then closes. Everything is protected by row level security.
 On Supabase's free plan each file can be up to 50 MB and the vault about 1 GB.
