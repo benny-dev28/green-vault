@@ -81,7 +81,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
     const p = model.project(req.params.id);
     if (req.body.name !== undefined) db.run('UPDATE projects SET name = ? WHERE id = ?', text(req.body.name, 'The project name'), p.id);
     if (req.body.pinned !== undefined) db.run('UPDATE projects SET pinned = ? WHERE id = ?', req.body.pinned ? 1 : 0, p.id);
-    if (req.body.look !== undefined) db.run('UPDATE projects SET look = ? WHERE id = ?', /^(picture|\d|\d?-(dial|lens|reel|leaf|cut|door))$/.test(req.body.look) ? req.body.look : null, p.id);
+    if (req.body.look !== undefined) db.run('UPDATE projects SET look = ? WHERE id = ?', /^(picture|glass|photos|play|silk)$/.test(req.body.look) ? req.body.look : null, p.id);
     res.json({ ok: true });
   });
   r.get('/projects/:id/contents', (req, res) => {

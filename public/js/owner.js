@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, SCENES, STYLES, scenes, readLook, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, COVERS, scenes, coverOf, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
 import { addFiles, addTree, readDrop, uploadDone, UploadTray, Arriving, uploading, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -76,14 +76,12 @@ const SORTS = { updated: 'Last updated', name: 'Name', newest: 'Newest' };
 const ORDER = { updated: (a, b) => b.updated_at - a.updated_at, name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }), newest: (a, b) => b.created_at - a.created_at };
 
 const pictureOf = (p) => p.cover && fileUrl('', 'thumb', { id: p.cover, thumb: p.cover });
-function CoverDialog({ p, look, picture, onClose }) {
-  const [on, set] = useState(p.look ?? null), mine = readLook(on), [colour, spot, style] = [mine.colour ?? look.auto[0], look.auto[1], mine.style ?? look.auto[2]];
+function CoverDialog({ p, auto, picture, onClose }) {
+  const [on, set] = useState(p.look ?? null), shown = on === 'picture' && picture ? null : coverOf(on) ?? auto;
   const pick = (v) => { set(v); patch(`/projects/${p.id}`, { look: v }).catch(fail); };
-  const save = (c, s) => pick(`${c ?? ''}${s == null ? '' : `-${STYLES[s][0]}`}` || null);
   return html`<${Dialog} title="Change cover" onClose=${onClose}>
-    <div class="covers" role="group" aria-label="Cover">${STYLES.map(([key, name], i) => { const yes = on !== 'picture' && i === style; return html`<button key=${key} aria-pressed=${yes} onClick=${() => save(mine.colour, i)}><span class="mini-art"><${Art} id=${p.id} look=${[colour, spot, i]} still=${!yes} /></span>${name}</button>`; })}
+    <div class="covers" role="group" aria-label="Cover">${COVERS.map(([key, name], i) => html`<button key=${key} aria-pressed=${i === shown} onClick=${() => pick(key)}><span class="mini-art"><${Art} look=${i} /></span>${name}</button>`)}
       ${picture && html`<button aria-pressed=${on === 'picture'} onClick=${() => pick('picture')}><span class="mini-art"><img class="cover-pic" src=${picture} alt="" /></span>From project</button>`}</div>
-    <div class="dots" role="group" aria-label="Colour">${[0, 8, 9, 2, 1, 3, 5, 6, 7, 4].map((i) => html`<button key=${i} title=${SCENES[i][0]} aria-label=${SCENES[i][0]} aria-pressed=${on !== 'picture' && i === colour} style=${{ '--a': SCENES[i][2], '--b': SCENES[i][1] }} onClick=${() => save(i, mine.style)}></button>`)}</div>
     <footer><button class="btn" disabled=${on == null} onClick=${() => pick(null)}>Choose for me</button><button class="btn primary" onClick=${onClose}>Done</button></footer><//>`;
 }
 
@@ -93,11 +91,11 @@ function Home({ setDialog, close, me, newProject, upload, search }) {
   if (!data) return html`<${Loading} error=${error} />`;
   const first = (me.name || '').split(' ')[0], hour = new Date().getHours();
   const hello = `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${first && !['You', 'Owner', 'Someone'].includes(first) ? `, ${first}` : ''}`;
-  const sort = SORTS[prefs().sort] ? prefs().sort : 'updated', list = !!prefs().list, projects = [...data.projects].sort((a, b) => b.pinned - a.pinned || ORDER[sort](a, b)), looks = scenes(projects);
+  const sort = SORTS[prefs().sort] ? prefs().sort : 'updated', list = !!prefs().list, projects = [...data.projects].sort((a, b) => b.pinned - a.pinned || ORDER[sort](a, b)), autos = scenes(projects), looks = new Map(projects.map((p) => [p.id, coverOf(p.look) ?? autos.get(p.id)]));
   const menu = (p) => me.edit && html`<${Menu} label=${`Options for ${p.name}`} items=${[
     { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename project" label="Project name" value=${p.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/projects/${p.id}`, { name })} />`) },
     { label: p.pinned ? 'Unpin' : 'Pin to top', run: () => patch(`/projects/${p.id}`, { pinned: !p.pinned }).catch(fail) },
-    { label: 'Change cover', run: () => setDialog(html`<${CoverDialog} p=${p} look=${looks.get(p.id)} picture=${pictureOf(p)} onClose=${close} />`) },
+    { label: 'Change cover', run: () => setDialog(html`<${CoverDialog} p=${p} auto=${autos.get(p.id)} picture=${pictureOf(p)} onClose=${close} />`) },
     shares && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: p.id }} onClose=${close} />`) },
     { label: 'Move to trash', danger: true, run: () => trash('project', p, refresh) }]} />`;
   return html`<main class="page home" ...${zone}>
@@ -107,8 +105,8 @@ function Home({ setDialog, close, me, newProject, upload, search }) {
     : html`<section><div class="sub"><h2>Projects</h2><span class="grow"></span>
         <${Menu} label="Sort projects" cls="sorter" items=${Object.entries(SORTS).map(([k, label]) => ({ label, on: k === sort, run: () => setPref('sort', k) }))}><${Icon} i="sort" size="15" /><span>${SORTS[sort]}</span><//>
         <div class="choice mini-choice" role="group" aria-label="View">${[[false, 'grid', 'Grid'], [true, 'list', 'List']].map(([v, i, t]) => html`<button aria-pressed=${list === v} aria-label=${t} title=${t} onClick=${() => setPref('list', v)}><${Icon} i=${i} size="15" /></button>`)}</div></div>
-      ${list ? html`<ul class="lines projects">${projects.map((p) => html`<li key=${p.id}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} /><span class="mini-art">${p.look === 'picture' && pictureOf(p) ? html`<img class="cover-pic" src=${pictureOf(p)} alt="" />` : html`<${Art} still id=${p.id} look=${looks.get(p.id)} />`}</span><b>${p.pinned && html`<${Icon} i="pin" size="14" />`}${p.name}</b><small>${plural(p.files, 'file')}</small><small>${bytes(p.bytes)}</small><small>${ago(p.updated_at)}</small>${menu(p)}</li>`)}</ul>`
-      : html`<div class="grid tiles projects">${projects.map((p) => html`<${Tile} key=${p.id} id=${p.id} look=${looks.get(p.id)} picture=${p.look === 'picture' && pictureOf(p)} name=${p.name} sub=${p.files ? `${plural(p.files, 'file')} · ${bytes(p.bytes)}` : 'Empty'} foot=${`Updated ${ago(p.updated_at)}`} href="/p/${p.id}" chips=${[p.pinned && ['pin', 'Pinned to the top'], p.shared && ['link', 'Shared with a review link']].filter(Boolean)} menu=${menu(p)} />`)}</div>`}</section>`}
+      ${list ? html`<ul class="lines projects">${projects.map((p) => html`<li key=${p.id}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} /><span class="mini-art">${p.look === 'picture' && pictureOf(p) ? html`<img class="cover-pic" src=${pictureOf(p)} alt="" />` : html`<${Art} look=${looks.get(p.id)} />`}</span><b>${p.pinned && html`<${Icon} i="pin" size="14" />`}${p.name}</b><small>${plural(p.files, 'file')}</small><small>${bytes(p.bytes)}</small><small>${ago(p.updated_at)}</small>${menu(p)}</li>`)}</ul>`
+      : html`<div class="grid tiles projects">${projects.map((p) => html`<${Tile} key=${p.id} look=${looks.get(p.id)} picture=${p.look === 'picture' && pictureOf(p)} name=${p.name} sub=${p.files ? `${plural(p.files, 'file')} · ${bytes(p.bytes)}` : 'Empty'} foot=${`Updated ${ago(p.updated_at)}`} href="/p/${p.id}" chips=${[p.pinned && ['pin', 'Pinned to the top'], p.shared && ['link', 'Shared with a review link']].filter(Boolean)} menu=${menu(p)} />`)}</div>`}</section>`}
     ${over && html`<div class="overlay">Drop to upload</div>`}</main>`;
 }
 

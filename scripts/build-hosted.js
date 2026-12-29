@@ -14,6 +14,7 @@ function build(out, layers, libs) {
   fs.rmSync(dist, { recursive: true, force: true });
   fs.mkdirSync(path.join(dist, 'vendor'), { recursive: true });
   fs.cpSync(at('public/js'), path.join(dist, 'js'), { recursive: true });
+  fs.cpSync(at('public/covers'), path.join(dist, 'covers'), { recursive: true });
   fs.copyFileSync(at('public/style.css'), path.join(dist, 'style.css'));
   for (const l of layers) fs.cpSync(at(l), dist, { recursive: true });
   for (const [to, from] of Object.entries(libs)) fs.copyFileSync(at('node_modules', from), path.join(dist, 'vendor', to));
@@ -38,7 +39,7 @@ fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replaceAll('{{SUPABASE_WS}}
 const mods = fs.readdirSync(path.join(cloud, 'js')).filter((f) => !['media.js'].includes(f)).map((f) => `js/${f}`);
 const ahead = [...mods, 'config.js', 'vendor/preact.js'].map((f) => `<link rel="modulepreload" href="${f}">`).join('\n');
 fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('<!--AHEAD-->', `${ahead}\n<link rel="preconnect" href="${url}" crossorigin>`));
-const shell = ['./', 'config.js', 'style.css', 'icon.svg', 'manifest.webmanifest', 'icons/192.png', 'js/media.js', ...mods, 'vendor/preact.js', 'vendor/supabase.js', 'vendor/archivo.woff2'];
+const shell = ['./', 'config.js', 'style.css', 'icon.svg', 'manifest.webmanifest', 'icons/192.png', ...fs.readdirSync(path.join(cloud, 'covers')).map((f) => `covers/${f}`), 'js/media.js', ...mods, 'vendor/preact.js', 'vendor/supabase.js', 'vendor/archivo.woff2'];
 const hash = crypto.createHash('sha256');
 for (const f of [...shell, 'vendor/mediabunny.js', 'vendor/aac.js']) hash.update(fs.readFileSync(path.join(cloud, f === './' ? 'index.html' : f)));
 const sw = path.join(cloud, 'sw.js');
