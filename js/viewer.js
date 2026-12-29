@@ -171,8 +171,8 @@ function Comments({ comments, v, base, perms, active, pick, timed, reload }) {
   const open = tops.filter((c) => !c.resolved), done = tops.length - open.length;
   const list = show ? tops : open;
   const act = (fn) => async () => { try { await fn(); reload(); } catch (e) { fail(e); } };
-  const line = (c, reply) => html`<div class="who"><b>${c.author}</b>${c.internal && !reply && html`<span class="private"><${Icon} i="lock" size="13" />Only you</span>`}<time>${ago(c.created_at)}</time>
-    ${(perms.owner || (c.mine && perms.comments)) && html`<${Menu} label="Comment options" items=${[{ label: 'Delete comment', danger: true, run: act(() => api(`${perms.owner ? '' : base}/comments/${c.id}`, { method: 'DELETE' })) }]} />`}</div>`;
+  const line = (c, reply) => html`<div class="who"><b title=${c.email || undefined}>${c.author}</b>${c.internal && !reply && html`<span class="private"><${Icon} i="lock" size="13" />Only you</span>`}<time>${ago(c.created_at)}</time>
+    ${(perms.owner || (c.mine && perms.comments)) && html`<${Menu} label="Comment options" items=${[c.email && { label: `Copy ${c.email}`, run: () => navigator.clipboard.writeText(c.email).then(() => toast('Email copied'), () => toast(c.email)) }, { label: 'Delete comment', danger: true, run: act(() => api(`${perms.owner ? '' : base}/comments/${c.id}`, { method: 'DELETE' })) }]} />`}</div>`;
   return html`<header><h2>Comments</h2>${done > 0 && html`<button class="text" onClick=${() => setShow(!show)}>${show ? 'Hide' : 'Show'} ${done} resolved</button>`}</header>
     <ul class="list">${!list.length && html`<li class="empty">${done ? 'Everything here is resolved.' : perms.comments ? (timed ? 'No comments yet. Pause on a moment and write what you see.' : 'No comments yet.') : 'No comments yet.'}</li>`}
     ${list.map((c) => html`<li key=${c.id} class="comment ${active?.id === c.id ? 'on' : ''} ${c.resolved ? 'done' : ''}">
@@ -187,7 +187,7 @@ function Comments({ comments, v, base, perms, active, pick, timed, reload }) {
 
 // Clients say who they are once. The email is optional and only used to tell them about replies.
 function Who({ email, setEmail, name, setName, perms }) {
-  return html`<${NameField} ...${{ name, setName }} />${perms.mail && html`<label class="mail"><input type="email" value=${email} maxlength="254" placeholder="Email (optional)" aria-label="Email, optional" autocomplete="email" onInput=${(e) => { setEmail(e.target.value); saved('email', e.target.value); }} /><small>Get an email when someone replies to you</small></label>`}`;
+  return html`<${NameField} ...${{ name, setName }} />${perms.askEmail && html`<label class="mail"><input type="email" value=${email} maxlength="254" placeholder="Email (optional)" aria-label="Email, optional" autocomplete="email" onInput=${(e) => { setEmail(e.target.value); saved('email', e.target.value); }} /><small>${perms.mail ? 'Get an email when someone replies to you' : `So ${perms.from} can get back to you`}</small></label>`}`;
 }
 const NameField = ({ name, setName }) => html`<input class="name" value=${name} maxlength="60" placeholder="Your name" aria-label="Your name" autocomplete="name" onInput=${(e) => { setName(e.target.value); saved('name', e.target.value); }} />`;
 

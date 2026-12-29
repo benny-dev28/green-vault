@@ -20,7 +20,7 @@ export function Client({ token, path }) {
   const [kind, id] = path;
   const asset = s.asset_id || (kind === 'a' && id);
   if (asset) {
-    return html`<div class="shell viewing client"><${Viewer} id=${asset} base=${base} perms=${{ viewer: s.viewer, known: !!s.viewer, leave, mail: s.mail, comments: s.allow_comments, approve: s.allow_approve, download: s.allow_download }} hrefFor=${(x) => `${base}/a/${x}`} back=${{ href: base, label: s.title }} /></div>`;
+    return html`<div class="shell viewing client"><${Viewer} id=${asset} base=${base} perms=${{ viewer: s.viewer, known: !!s.viewer, leave, askEmail: 'mail' in s, mail: s.mail, from: s.from, comments: s.allow_comments, approve: s.allow_approve, download: s.allow_download }} hrefFor=${(x) => `${base}/a/${x}`} back=${{ href: base, label: s.title }} /></div>`;
   }
   return html`<${Browse} s=${s} base=${base} folder=${kind === 'f' ? id : null} />`;
 }
