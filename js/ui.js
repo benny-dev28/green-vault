@@ -221,12 +221,21 @@ export function scenes(list) {
   }
   return out;
 }
-export const Art = ({ look }) => html`<img class="cover-pic" src=${coverFile(COVERS[look][0])} alt="" draggable=${false} />`;
-export function Tile({ look, picture, name, sub, foot, href, chips, menu, cls = '', drop }) {
+const layer = (name, cls = '') => html`<img src=${coverFile(name)} class=${cls} alt="" draggable=${false} />`;
+// What moves in each cover. Things behind the glass are drawn twice, sharp and blurred, and the two move as one:
+// the blurred ones only show through the glass, so nothing has to be blurred while it moves.
+const glass = (name, moving) => html`${layer(`${name}-back`)}${moving.map((m) => layer(`${name}-${m}`, `go m-${m}`))}<span class="pane">${layer(`${name}-back-blur`)}${moving.map((m) => layer(`${name}-${m}-blur`, `go m-${m}`))}</span>${layer(`${name}-front`)}`;
+const MOVING = {
+  glass: () => glass('glass', ['page']), photos: () => glass('photos', ['one', 'two']),
+  play: () => html`${glass('play', ['one', 'two'])}<svg class="to-play" viewBox="0 0 284 284"><path d="M124.3 93v42a4.2 4.2 0 0 0 6.3 3.6l33.6-21a4.2 4.2 0 0 0 0-7.2l-33.6-21a4.2 4.2 0 0 0-6.3 3.6z" /></svg><svg class="to-pause left" viewBox="0 0 284 284"><rect x="121" y="92" width="14" height="44" rx="5" /></svg><svg class="to-pause right" viewBox="0 0 284 284"><rect x="149" y="92" width="14" height="44" rx="5" /></svg>`,
+  silk: () => [0, 1, 2, 3, 4].map((n) => layer(`silk-${n}`, `s${n}`)),
+};
+export const Art = ({ look, still, id = '' }) => html`<img class="cover-pic" src=${coverFile(COVERS[look][0])} alt="" draggable=${false} />${!still && html`<span class="scene ${COVERS[look][0]}" aria-hidden="true" style=${{ '--late': `${-(mix(id) % 30)}s` }}>${MOVING[COVERS[look][0]]()}</span>`}`;
+export function Tile({ id, look, picture, name, sub, foot, href, chips, menu, cls = '', drop }) {
   return html`<article class="card tile ${cls}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${name} />
-    <div class="cover" style=${{ '--shade': picture ? '#06120e' : COVERS[look][2] }}>${picture ? html`<img class="cover-pic" src=${picture} alt="" loading="lazy" />` : html`<${Art} look=${look} />`}
+    <div class="cover" style=${{ '--shade': picture ? '#06120e' : COVERS[look][2] }}>${picture ? html`<img class="cover-pic" src=${picture} alt="" loading="lazy" />` : html`<${Art} id=${id} look=${look} />`}
       ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="14" /></span>`)}</span>`}
       <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>
     <div class="tile-foot"><span>${foot}</span>${menu}</div></article>`;
 }
-export const FolderCard = ({ f, look, href, menu, drop }) => html`<${Tile} cls="folder" look=${look} name=${f.name} sub=${plural(f.items, 'item')} foot=${f.updated_at ? `Updated ${ago(f.updated_at)}` : 'Folder'} chips=${[['folder', 'Folder']]} ...${{ href, menu, drop }} />`;
+export const FolderCard = ({ f, look, href, menu, drop }) => html`<${Tile} cls="folder" id=${f.id} look=${look} name=${f.name} sub=${plural(f.items, 'item')} foot=${f.updated_at ? `Updated ${ago(f.updated_at)}` : 'Folder'} chips=${[['folder', 'Folder']]} ...${{ href, menu, drop }} />`;
