@@ -69,6 +69,7 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
     <div class="stage" ref=${box}>
       <${Screen} ...${{ v, base, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }} />
       ${timed && v.playable && html`<${Controls} ...${{ v, media, time, setTime, seek, toggle, full, comments, active, pick }} />`}
+      ${v.silent && html`<p class="note">The sound in this file is in a format browsers can't play, so it is silent here.</p>`}
       ${pending && v.playable && v.kind === 'video' && html`<p class="note">Still processing this file. You can watch the original meanwhile.</p>`}
     </div>
     <aside class="talk" aria-label="Comments">
@@ -116,10 +117,11 @@ function Screen({ v, base, media, shown, drawing, setStrokes, strokes, toggle, p
   return html`<div class="screen ${v.kind}" ref=${wrap}>
     ${none ? html`<div class="state"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size="40" />
         <p>${pending ? 'Preparing a preview. This can take a while for long or high-resolution files.' : v.proc === 'failed' ? "A preview couldn't be made for this file." : 'No preview for this type of file.'}</p></div>`
+    : !src ? html`<div class="state"><span class="spin" aria-label="Loading"></span></div>`
     : v.kind === 'pdf' ? html`<iframe src=${src} title=${v.filename}></iframe>`
     : v.kind === 'audio' ? html`<div class="state"><${Icon} i="audio" size="64" /></div><audio ref=${media} src=${src} preload="metadata" onError=${onError}></audio>`
     : size && html`<div class="frame" style=${{ width: size.w + 'px', height: size.h + 'px' }}>
-        ${v.kind === 'video' ? html`<video ref=${media} src=${src} loop=${!!prefs().loop} playsinline preload="auto" onError=${onError}
+        ${v.kind === 'video' ? html`<video ref=${media} src=${src} loop=${!!prefs().loop} playsinline preload="auto" poster=${v.thumb && fileUrl(base, 'thumb', v) || undefined} onError=${onError}
             onLoadedMetadata=${(e) => { if (e.target.videoWidth) setNatural(e.target.videoWidth / e.target.videoHeight); setTime(e.target.currentTime); }}></video>`
           : html`<img src=${src} alt=${v.filename} onError=${() => setBroken(true)} onLoad=${(e) => setNatural(e.target.naturalWidth / e.target.naturalHeight)} />`}
         ${visual && html`<canvas ref=${canvas} class=${drawing ? 'pen' : ''} ...${pen}></canvas>`}
@@ -183,19 +185,23 @@ function Comments({ comments, v, base, perms, active, pick, timed, reload }) {
     </li>`)}</ul>`;
 }
 
+// Clients say who they are once. The email is optional and only used to tell them about replies.
+function Who({ email, setEmail, name, setName, perms }) {
+  return html`<${NameField} ...${{ name, setName }} />${perms.mail && html`<label class="mail"><input type="email" value=${email} maxlength="254" placeholder="Email (optional)" aria-label="Email, optional" autocomplete="email" onInput=${(e) => { setEmail(e.target.value); saved('email', e.target.value); }} /><small>Get an email when someone replies to you</small></label>`}`;
+}
 const NameField = ({ name, setName }) => html`<input class="name" value=${name} maxlength="60" placeholder="Your name" aria-label="Your name" autocomplete="name" onInput=${(e) => { setName(e.target.value); saved('name', e.target.value); }} />`;
 
 function Reply({ base, v, c, perms, done }) {
-  const [body, set] = useState(''), [name, setName] = useState(saved('name')), [asked] = useState(!perms.known && !saved('name')), ref = useRef();
+  const [body, set] = useState(''), [email, setEmail] = useState(saved('email')), [name, setName] = useState(saved('name')), [asked] = useState(!perms.known && !saved('name')), ref = useRef();
   useEffect(() => ref.current.focus(), []);
-  const send = async (e) => { e.preventDefault(); try { await api(`${base}/versions/${v.id}/comments`, { method: 'POST', body: { parent_id: c.id, body, name } }); done(); } catch (x) { fail(x); } };
-  return html`<form class="composer inline" onSubmit=${send}>${asked && html`<${NameField} ...${{ name, setName }} />`}
+  const send = async (e) => { e.preventDefault(); try { await api(`${base}/versions/${v.id}/comments`, { method: 'POST', body: { parent_id: c.id, body, name, email: email.trim() } }); done(); } catch (x) { fail(x); } };
+  return html`<form class="composer inline" onSubmit=${send}>${asked && html`<${Who} ...${{ email, setEmail, name, setName, perms }} />`}
     <textarea ref=${ref} rows="2" aria-label="Reply" placeholder=${`Reply to ${c.author}`} value=${body} onInput=${(e) => set(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e); }}></textarea>
     <div><span class="grow"></span><button class="btn small primary" disabled=${!body.trim() || (!perms.known && !name.trim())}>Reply</button></div></form>`;
 }
 
 function Composer({ v, base, perms, timed, time, media, input, drawing, setDrawing, strokes, setStrokes, clear, done }) {
-  const [body, setBody] = useState(saved(`draft:${v.id}`)), [name, setName] = useState(saved('name')), [internal, setInternal] = useState(false), [pin, setPin] = useState(true), [busy, setBusy] = useState(false);
+  const [body, setBody] = useState(saved(`draft:${v.id}`)), [email, setEmail] = useState(saved('email')), [name, setName] = useState(saved('name')), [internal, setInternal] = useState(false), [pin, setPin] = useState(true), [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState(!perms.known && !saved('name'));
   const visual = ['video', 'image'].includes(v.kind) && v.playable;
   const set = (x) => { setBody(x); saved(`draft:${v.id}`, x); }; // a half-written comment survives a reload
@@ -203,13 +209,13 @@ function Composer({ v, base, perms, timed, time, media, input, drawing, setDrawi
     e.preventDefault(); if (busy || !body.trim()) return;
     setBusy(true);
     try {
-      await api(`${base}/versions/${v.id}/comments`, { method: 'POST', body: { body, name, internal, t: timed && (pin || strokes.length) ? time : null, drawing: strokes } });
+      await api(`${base}/versions/${v.id}/comments`, { method: 'POST', body: { body, name, email: email.trim(), internal, t: timed && (pin || strokes.length) ? time : null, drawing: strokes } });
       set(''); setStrokes([]); setDrawing(false); if (name) setAsked(false); done();
     } catch (x) { fail(x); }
     setBusy(false);
   };
   return html`<form class="composer" onSubmit=${send}>
-    ${asked && html`<${NameField} ...${{ name, setName }} />`}
+    ${asked ? html`<${Who} ...${{ email, setEmail, name, setName, perms }} />` : !perms.known && html`<p class="as">Commenting as <b>${name}</b><button type="button" class="text" onClick=${() => setAsked(true)}>Edit</button></p>`}
     <textarea ref=${input} rows="3" aria-label="Comment" placeholder="Leave a comment" value=${body} onFocus=${() => media.current?.pause()} onInput=${(e) => set(e.target.value)}
       onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e); if (e.key === 'Escape') e.target.blur(); }}></textarea>
     <div>${timed && v.playable && html`<label class="chip"><input type="checkbox" checked=${pin || strokes.length > 0} onChange=${(e) => setPin(e.target.checked)} />${timecode(time, v.fps)}</label>`}

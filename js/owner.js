@@ -1,5 +1,5 @@
 import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares } from './ui.js';
-import { addFiles, addTree, readDrop, uploadDone, UploadTray } from './upload.js';
+import { addFiles, addTree, readDrop, uploadDone, UploadTray, Arriving, uploading, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
 
@@ -28,8 +28,10 @@ export function Owner({ path, me, reloadMe }) {
       const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey, k = e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey);
       if ((slash && !e.target.closest('input, textarea')) || k) { if (document.querySelector('dialog[open]')) return; e.preventDefault(); search(); }
     };
-    addEventListener('prefs', pref); addEventListener('keydown', key);
-    return () => { removeEventListener('prefs', pref); removeEventListener('keydown', key); };
+    const news = () => { if (document.hidden && !busyUploading()) location.reload(); else toast('A new version of Green Vault is ready', { label: 'Refresh', run: () => location.reload() }); };
+    const say = (e) => toast(e.detail);
+    addEventListener('new-version', news); addEventListener('say', say); addEventListener('prefs', pref); addEventListener('keydown', key);
+    return () => { removeEventListener('new-version', news); removeEventListener('say', say); removeEventListener('prefs', pref); removeEventListener('keydown', key); };
   }, []);
   // Inside a project, files go right there. Anywhere else, you're asked which project.
   const upload = (list) => {
@@ -53,7 +55,7 @@ export function Owner({ path, me, reloadMe }) {
   else if (kind === 'trash' && me.edit) page = html`<${Trash} ...${ctx} />`;
   else page = html`<div class="state"><p>That page doesn't exist.</p><${Link} href="/" class="btn">Go home<//></div>`;
   return html`<div class="shell ${kind === 'a' ? 'viewing' : ''} ${prefs().rail ? 'rail' : ''} ${prefs().small ? 'compact' : ''}">
-    <${Sidebar} ...${{ path, me, newProject, search, pick }} /><div class="content">${page}</div>
+    <${Sidebar} ...${{ path, me, newProject, search, pick }} /><div class="content" key=${path.join('/') || 'home'}>${page}</div>
     <input ref=${files} class="pick" type="file" multiple hidden onChange=${(e) => chosen(e)} /><input ref=${tree} type="file" webkitdirectory hidden onChange=${(e) => chosen(e, true)} />
     <${UploadTray} />${dialog}</div>`;
 }
@@ -83,7 +85,7 @@ function Home({ setDialog, close, me, newProject, upload }) {
     ${!data.projects.length ? !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2><p>Projects will show up here once they're added.</p></div>` : html`<div class="blank drop"><${Logo} size="52" /><h2>Drop your first video here</h2><p>Or start with an empty project. A project holds the footage, cuts and files for one job.</p><button class="btn primary" onClick=${newProject}>New project</button></div>`
     : html`${data.recent.length > 0 && html`<section><div class="sub"><h2>Recent files</h2></div><div class="grid recent">${data.recent.slice(0, 5).map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" note=${a.project} />`)}</div></section>`}
       <section><div class="sub"><h2>Projects</h2>${me.edit && html`<button class="btn small" onClick=${newProject}><${Icon} i="plus" size="17" />New project</button>`}</div><div class="grid projects">${data.projects.map((p) => html`<article class="card" key=${p.id}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} />
-      <div class="thumb">${p.cover ? html`<img src=${fileUrl('', 'thumb', { id: p.cover, thumb: p.cover })} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i="folder" size="34" /></span>`}</div>
+      <div class="thumb">${p.cover && fileUrl('', 'thumb', { id: p.cover, thumb: p.cover }) ? html`<img src=${fileUrl('', 'thumb', { id: p.cover, thumb: p.cover })} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i="folder" size="34" /></span>`}</div>
       <div class="card-body"><h3 title=${p.name}>${p.name}</h3>${me.edit && html`<${Menu} label=${`Options for ${p.name}`} items=${[
         { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename project" label="Project name" value=${p.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/projects/${p.id}`, { name })} />`) },
         shares && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: p.id }} onClose=${close} />`) },
@@ -104,6 +106,8 @@ function Library({ id, folder, setDialog, close, me, upload, pick }) {
   const { data, error, refresh } = useLoad(() => api(`/projects/${id}/contents${folder ? `?folder=${folder}` : ''}`), [id, folder]);
   const [over, zone] = useDrop(me.edit, upload), latest = useRef();
   latest.current = refresh;
+  const [, look] = useState(0);
+  useEffect(() => { const f = () => look((n) => n + 1); addEventListener('uploads', f); return () => removeEventListener('uploads', f); }, []);
   const pending = data?.assets.some((a) => ['queued', 'running'].includes(a.version.proc));
   useEffect(() => { if (pending) { const t = setInterval(() => latest.current(), 4000); return () => clearInterval(t); } }, [pending]);
   if (!data) return html`<${Loading} error=${error} />`;
@@ -121,7 +125,7 @@ function Library({ id, folder, setDialog, close, me, upload, pick }) {
     { label: 'Move', run: () => setDialog(html`<${MoveDialog} projectId=${id} root=${data.project.name} item=${{ type, ...x }} onMove=${(to) => move({ type, id: x.id }, to)} onClose=${close} />`) },
     type === 'asset' && { label: 'Download', run: () => download('', x.version).catch(fail) },
     { label: 'Move to trash', danger: true, run: () => trash(type, x, refresh) }];
-  const empty = !data.folders.length && !data.assets.length;
+  const empty = !data.folders.length && !data.assets.length && !uploading(id, folder);
   return html`<main class="page library ${over ? 'over' : ''}" ...${zone}>
     <nav class="crumbs" aria-label="Location"><${Link} href="/">Home<//>${folder && html`<${Link} href=${at()}>${data.project.name}<//>`}${data.crumbs.slice(0, -1).map((c) => html`<${Link} href=${at(c.id)}>${c.name}<//>`)}</nav>
     <div class="page-head"><h1>${data.crumbs.at(-1)?.name ?? data.project.name}</h1><span class="grow"></span>
@@ -129,7 +133,7 @@ function Library({ id, folder, setDialog, close, me, upload, pick }) {
       ${shares && html`<button class="btn" onClick=${() => setDialog(html`<${ShareDialog} target=${{ project_id: id, folder_id: folder }} onClose=${close} />`)}><${Icon} i="link" size="18" />Share</button>`}`}</div>
     ${empty && !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2></div>` : empty ? html`<div class="blank drop"><h2>Drop files or folders here</h2><p>${LIMIT_NOTE}</p><button class="btn primary" onClick=${() => pick(false)}>Choose files</button></div>` : ''}
     ${data.folders.length > 0 && html`<div class="grid folders">${data.folders.map((f) => html`<${FolderCard} key=${f.id} f=${f} href=${at(f.id)} drop=${{ ...dragItem('folder', f), ...dropOn(f) }} menu=${me.edit && html`<${Menu} label=${`Options for ${f.name}`} items=${items('folder', f)} />`} />`)}</div>`}
-    ${data.assets.length > 0 && html`<div class="grid">${data.assets.map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" drag=${dragItem('asset', a)} menu=${me.edit && html`<${Menu} label=${`Options for ${a.name}`} items=${items('asset', a)} />`} />`)}</div>`}
+    ${(data.assets.length > 0 || uploading(id, folder)) && html`<div class="grid"><${Arriving} project=${id} folder=${folder} />${data.assets.map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" drag=${dragItem('asset', a)} menu=${me.edit && html`<${Menu} label=${`Options for ${a.name}`} items=${items('asset', a)} />`} />`)}</div>`}
     ${over && html`<div class="overlay">Drop to upload to ${data.crumbs.at(-1)?.name ?? data.project.name}</div>`}</main>`;
 }
 

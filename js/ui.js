@@ -161,7 +161,7 @@ export function AssetCard({ a, base, href, menu, drag, note }) {
   const v = a.version;
   return html`<article class="card asset" ...${drag}>
     <${Link} href=${href} class="card-link" aria-label=${a.name} />
-    <div class="thumb">${v.thumb ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />`
+    <div class="thumb">${v.thumb && fileUrl(base, 'thumb', v) ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />`
       : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size="34" /></span>`}
       ${v.duration ? html`<span class="dur">${clock(v.duration)}</span>` : ''}
       ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}</div>

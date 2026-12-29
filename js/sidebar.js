@@ -65,7 +65,7 @@ export function Search({ onClose }) {
     <div class="hits">${err ? html`<p class="error">${err}</p>` : res && !flat.length ? html`<p class="muted">${res.q ? `Nothing found for “${res.q}”.` : 'Your newest files will show up here.'}</p>` : ''}
       ${groups.map(([title, list]) => html`<section key=${title}><h3>${title}</h3>${list.map((x) => { const i = ++n; return html`<button class="hit ${i === at ? 'on' : ''}" onMouseMove=${() => i !== at && setAt(i)} onClick=${() => open(x)}><span class="art">${x.art}</span><span class="what"><b>${x.name}</b><small>${x.note}</small></span></button>`; })}</section>`)}</div></dialog>`;
 }
-const Mini = ({ v }) => (v?.thumb ? html`<img class="mini" src=${fileUrl('', 'thumb', v)} alt="" loading="lazy" />` : html`<${Icon} i=${v?.kind === 'audio' ? 'audio' : 'file'} />`);
+const Mini = ({ v }) => (v?.thumb && fileUrl('', 'thumb', v) ? html`<img class="mini" src=${fileUrl('', 'thumb', v)} alt="" loading="lazy" />` : html`<${Icon} i=${v?.kind === 'audio' ? 'audio' : 'file'} />`);
 
 // ---- notifications
 export function Notifications({ reloadMe }) {
@@ -104,14 +104,23 @@ export function Settings({ me, reloadMe, signOut }) {
       : html`<form class="set" onSubmit=${saveName}><label class="field" for="my-name">${account ? 'Your name' : 'Name clients see'}<input id="my-name" value=${name} maxlength="60" onInput=${(e) => setName(e.target.value)} /></label><button class="btn" disabled=${!name.trim() || name.trim() === me.name}>Save</button></form>`}</section>
     ${me.edit && html`<section class="panel"><h2>Storage</h2><div class="set"><span><b>${bytes(me.used)}${me.max ? ` of ${bytes(me.max)}` : ''} used</b><small>${plural(me.files, 'file')}, including anything in the trash</small></span><${Link} href="/trash" class="btn">Open trash<//></div>${me.max && html`<div class="meter big"><i><b style=${{ width: `${full}%` }}></b></i></div>`}</section>`}
     <section class="panel"><h2>Display</h2><div class="set"><span><b>File size on screen</b><small>How big files look in projects</small></span><${Choice} label="File size on screen" value=${prefs().small ? 's' : 'l'} onPick=${(k) => setPref('small', k === 's')} options=${[['l', 'Large'], ['s', 'Small']]} /></div>
-      <${Switch} k="rail" label="Narrow sidebar" note="Show icons only" /><${Switch} k="loop" label="Repeat videos" note="Start again when a video ends" /><${Switch} k="resolved" label="Show resolved comments" note="Keep finished comments in the list" />
+      <${Switch} k="rail" label="Narrow sidebar" note="Show icons only" /><${Switch} k="loop" label="Repeat videos" note="Start again when a video ends" />${account && html`<${Switch} k="keep" label="Keep full quality" note="Very large videos upload slower and may pause on phones" />`}<${Switch} k="resolved" label="Show resolved comments" note="Keep finished comments in the list" />
       <small class="foot">These are remembered in this browser.</small></section>
     ${claudeTags && html`<section class="panel"><h2>People</h2><div class="set"><span><b>Share this vault</b><small>Everyone you add can see every project in it</small></span><claude-share hidden><button class="btn">Share vault</button></claude-share></div></section>`}
-    ${account && html`<${Phone} /><section class="panel"><h2>Clients</h2><div class="set"><span><b>Review links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div></section><${MyAccount} me=${me} signOut=${signOut} />`}
+    ${account && html`<${Mail} email=${me.email} /><${Phone} /><section class="panel"><h2>Clients</h2><div class="set"><span><b>Review links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div></section><${MyAccount} me=${me} signOut=${signOut} />`}
     ${!hosted && html`<section class="panel"><h2>Account</h2><div class="set"><span><b>Review links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div><div class="set"><span><b>Sign out</b><small>You'll need your password to come back</small></span><button class="btn" onClick=${signOut}>Sign out</button></div></section>`}
     <section class="panel keys"><h2>Keyboard shortcuts</h2>${keys.map(([what, k]) => html`<div class="set"><span>${what}</span><span>${k.map((x) => html`<kbd>${x}</kbd>`)}</span></div>`)}</section></main>`;
 }
 
+// Email alerts for client feedback, and for clients when they get a reply.
+function Mail({ email }) {
+  const [on, setOn] = useState(true), [ready, setReady] = useState(null), [busy, setBusy] = useState(false);
+  useEffect(() => { account.mailOn().then(setOn); account.mail('status').then((r) => setReady(r.ready), () => setReady(false)); }, []);
+  const flip = async (e) => { const v = e.target.checked; setOn(v); try { await account.setMail(v); } catch (x) { setOn(!v); fail(x); } };
+  const test = async () => { setBusy(true); try { await account.mail('test'); toast(`Test email sent to ${email}`); } catch (x) { fail(x); } setBusy(false); };
+  return html`<section class="panel"><h2>Email alerts</h2><label class="set"><span><b>Email me about client feedback</b><small>${ready === false ? 'Waiting for a mailbox to send from' : `Sent to ${email}`}</small></span><input type="checkbox" role="switch" class="switch" checked=${on} disabled=${ready === false} onChange=${flip} /></label>
+    <div class="set"><span><b>Clients hear back too</b><small>If they leave an email, they're told when you reply</small></span>${ready && html`<button class="btn" disabled=${busy} onClick=${test}>${busy ? 'Sending…' : 'Send a test'}</button>`}</div></section>`;
+}
 function Phone() {
   const { done, ask, apple } = account.install;
   return html`<section class="panel"><h2>On your phone and computer</h2><div class="set"><span><b>${done ? 'Green Vault is installed here' : 'Install Green Vault as an app'}</b><small>${done ? 'You are using the app right now' : ask ? 'Adds an icon and opens in its own window'
