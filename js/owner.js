@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, Quick, opened, markOpened, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
 import { addFiles, addTree, readDrop, uploadDone, UploadTray, Arriving, uploading, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -44,7 +44,7 @@ export function Owner({ path, me, reloadMe }) {
     e.target.value = ''; upload(list);
   };
   const pick = (deep) => (deep ? tree : files).current.click();
-  const ctx = { setDialog, close, reloadMe, me, newProject, upload, pick };
+  const ctx = { setDialog, close, reloadMe, me, newProject, upload, pick, search };
   let page;
   if (!kind) page = html`<${Home} ...${ctx} />`;
   else if (kind === 'p' && id) page = html`<${Library} key=${id} id=${id} folder=${folder || null} ...${ctx} />`;
@@ -55,7 +55,7 @@ export function Owner({ path, me, reloadMe }) {
   else if (kind === 'trash' && me.edit) page = html`<${Trash} ...${ctx} />`;
   else page = html`<div class="state"><p>That page doesn't exist.</p><${Link} href="/" class="btn">Go home<//></div>`;
   return html`<div class="shell ${kind === 'a' ? 'viewing' : ''} ${prefs().rail ? 'rail' : ''} ${prefs().small ? 'compact' : ''}">
-    <${Sidebar} ...${{ path, me, newProject, search, pick }} /><div class="content">${kind !== 'a' && html`<header class="topbar"><button class="finder" onClick=${search}><${Icon} i="search" size="15" />Search<kbd>/</kbd></button></header>`}<div class="view" key=${path.join('/') || 'home'}>${page}</div></div>
+    <${Sidebar} ...${{ path, me, newProject, search, pick }} /><div class="content"><div class="view" key=${path.join('/') || 'home'}>${page}</div></div>
     <input ref=${files} class="pick" type="file" multiple hidden onChange=${(e) => chosen(e)} /><input ref=${tree} type="file" webkitdirectory hidden onChange=${(e) => chosen(e, true)} />
     <${UploadTray} />${dialog}</div>`;
 }
@@ -75,28 +75,32 @@ function useDrop(on, take) {
 const SORTS = { updated: 'Last updated', name: 'Name', newest: 'Newest' };
 const ORDER = { updated: (a, b) => b.updated_at - a.updated_at, name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }), newest: (a, b) => b.created_at - a.created_at };
 
-function Home({ setDialog, close, me, newProject, upload }) {
-  const { data, error, refresh } = useLoad(async () => ({ ...(await api('/projects')), recent: (await api('/recent')).assets }), []);
+function Home({ setDialog, close, me, newProject, upload, search }) {
+  const { data, error, refresh } = useLoad(async () => ({ ...(await api('/projects')), recent: (await api(`/recent?also=${Object.keys(opened()).join(',')}`)).assets }), []);
   const [over, zone] = useDrop(me.edit, upload), latest = useRef();
   latest.current = refresh;
   const pending = data?.recent.some((a) => ['queued', 'running'].includes(a.version.proc));
   useEffect(() => { if (pending) { const t = setInterval(() => latest.current(), 4000); return () => clearInterval(t); } }, [pending]);
   if (!data) return html`<${Loading} error=${error} />`;
-  const first = (me.name || '').split(' ')[0], own = first && !['You', 'Owner', 'Someone'].includes(first) ? `${first}'s Vault` : 'My Vault';
+  const first = (me.name || '').split(' ')[0], hour = new Date().getHours();
+  const hello = `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${first && !['You', 'Owner', 'Someone'].includes(first) ? `, ${first}` : ''}`;
+  // The last three files that were uploaded or opened, newest first.
+  const when = (a) => Math.max(a.updated_at, opened()[a.id] ?? 0), back = [...data.recent].sort((a, b) => when(b) - when(a)).slice(0, 3);
   const sort = SORTS[prefs().sort] ? prefs().sort : 'updated', list = !!prefs().list, projects = [...data.projects].sort(ORDER[sort]);
   const menu = (p) => me.edit && html`<${Menu} label=${`Options for ${p.name}`} items=${[
     { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename project" label="Project name" value=${p.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/projects/${p.id}`, { name })} />`) },
     shares && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: p.id }} onClose=${close} />`) },
     { label: 'Move to trash', danger: true, run: () => trash('project', p, refresh) }]} />`;
   return html`<main class="page home" ...${zone}>
-    <div class="space"><span class="space-badge" aria-hidden="true">${own.slice(0, 1)}</span><h1>${own}</h1><span class="grow"></span>${me.edit && data.projects.length > 0 && html`<button class="btn primary small" onClick=${newProject}><${Icon} i="plus" size="15" />New project</button>`}</div>
+    <div class="hello"><div><h1>${hello}</h1>${data.projects.length > 0 && html`<p>${[plural(projects.length, 'project'), plural(projects.reduce((n, p) => n + p.files, 0), 'file'), me.unseen > 0 && `${me.unseen} new from clients`].filter(Boolean).join(' · ')}</p>`}</div>
+      ${data.projects.length > 0 && html`<button class="finder" onClick=${search}><${Icon} i="search" size="15" />Search your vault<kbd>/</kbd></button>${me.edit && html`<button class="btn primary" onClick=${newProject}><${Icon} i="plus" size="16" />New project</button>`}`}</div>
     ${!data.projects.length ? !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2><p>Projects will show up here once they're added.</p></div>` : html`<div class="blank drop"><${Logo} size="44" /><h2>Drop your first video here</h2><p>Or start with an empty project. A project holds the footage, cuts and files for one job.</p><button class="btn primary" onClick=${newProject}>New project</button></div>`
-    : html`<div class="tools"><div class="choice" role="group" aria-label="View">${[[false, 'grid', 'Grid'], [true, 'list', 'List']].map(([v, i, t]) => html`<button aria-pressed=${list === v} aria-label=${t} title=${t} onClick=${() => setPref('list', v)}><${Icon} i=${i} size="15" /></button>`)}</div>
-        <${Menu} label="Sort projects" cls="sorter" items=${Object.entries(SORTS).map(([k, label]) => ({ label, on: k === sort, run: () => setPref('sort', k) }))}><${Icon} i="sort" size="16" /><span>Sorted by <b>${SORTS[sort]}</b></span><//><span class="grow"></span><small>${plural(projects.length, 'project')}, ${plural(projects.reduce((n, p) => n + p.files, 0), 'file')}</small></div>
+    : html`${back.length > 0 && html`<section class="back"><div class="sub"><h2>Jump back in</h2></div><div class="grid quicks">${back.map((a) => html`<${Quick} key=${a.id} a=${a} />`)}</div></section>`}
+      <section><div class="sub"><h2>Projects</h2><span class="grow"></span>
+        <${Menu} label="Sort projects" cls="sorter" items=${Object.entries(SORTS).map(([k, label]) => ({ label, on: k === sort, run: () => setPref('sort', k) }))}><${Icon} i="sort" size="15" /><span>${SORTS[sort]}</span><//>
+        <div class="choice mini-choice" role="group" aria-label="View">${[[false, 'grid', 'Grid'], [true, 'list', 'List']].map(([v, i, t]) => html`<button aria-pressed=${list === v} aria-label=${t} title=${t} onClick=${() => setPref('list', v)}><${Icon} i=${i} size="15" /></button>`)}</div></div>
       ${list ? html`<ul class="lines projects">${projects.map((p) => html`<li key=${p.id}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} /><span class="mini-art"><${Art} id=${p.id} /></span><b>${p.name}</b><small>${plural(p.files, 'file')}</small><small>${bytes(p.bytes)}</small><small>${ago(p.updated_at)}</small>${menu(p)}</li>`)}</ul>`
-      : html`<div class="grid tiles projects">${projects.map((p) => html`<${Tile} key=${p.id} id=${p.id} name=${p.name} sub=${plural(p.files, 'file')} foot=${`Updated ${ago(p.updated_at)}`} href="/p/${p.id}" clip=${p.clip} chips=${p.shared ? [['link', 'Shared with a review link']] : []} menu=${menu(p)} />`)}
-          ${me.edit && html`<button class="tile new" onClick=${newProject}><span><${Icon} i="plus" size="18" /></span>New project</button>`}</div>`}
-      ${data.recent.length > 0 && html`<section><div class="sub"><h2>Recent files</h2></div><div class="grid recent">${data.recent.slice(0, 6).map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" note=${a.project} />`)}</div></section>`}`}
+      : html`<div class="grid tiles projects">${projects.map((p) => html`<${Tile} key=${p.id} id=${p.id} name=${p.name} foot=${`${plural(p.files, 'file')} · ${ago(p.updated_at)}`} href="/p/${p.id}" clip=${p.clip} chips=${p.shared ? [['link', 'Shared with a review link']] : []} menu=${menu(p)} />`)}</div>`}</section>`}
     ${over && html`<div class="overlay">Drop to upload</div>`}</main>`;
 }
 
@@ -205,6 +209,7 @@ function Trash({ setDialog, close, reloadMe }) {
 }
 
 function Asset({ id, setDialog, close, me }) {
+  useEffect(() => { markOpened(id); }, [id]);
   const [back, setBack] = useState({ href: '/', label: 'projects' }), pick = useRef(), target = useRef();
   const owner = ({ a, v, refresh }) => {
     target.current = a;
