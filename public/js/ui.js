@@ -205,17 +205,54 @@ export function AssetCard({ a, base, href, menu, drag, note }) {
       <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
   </article>`;
 }
-// Cover art for projects and folders: the rings of a vault dial in a soft light. The same id always
-// gives the same picture.
-const SCENES = [['#123f34', '#2a9d74', '#9fe8c4'], ['#12384a', '#2c8b9c', '#a5e3e0'], ['#24432f', '#6a9f5c', '#d9e8a6'], ['#1b3350', '#4380ac', '#aad6ee'], ['#3a3428', '#a08a55', '#f0dfae'], ['#2b3345', '#6f86a8', '#c4d6ec']];
+// Cover art for projects and folders: two folds of silk catching the light. Each scene is
+// [top colour, bottom colour, light on the first fold, light on the second, shade].
+const SCENES = [
+  ['#18b877', '#0c6f73', '#b6fbc0', '#35e0c8', '#04302b'],
+  ['#2b74e8', '#1aa0a8', '#8ff4ea', '#4fe39a', '#0c2560'],
+  ['#58b536', '#0b8a66', '#eefb97', '#3fe0ac', '#093a2b'],
+  ['#5a5cf0', '#2688c8', '#92eaff', '#3fe0a0', '#1e1a63'],
+  ['#0fa3b4', '#0d7c58', '#a5fbe9', '#a6f07a', '#063a44'],
+  ['#d99a2e', '#3f9a55', '#fff3a8', '#5fe6a4', '#3d2a08'],
+  ['#8a55e6', '#2d7fc4', '#f3b8ff', '#46dcc4', '#2b155f'],
+];
+// Each shape is two folds, and where the light lands on the edge of each one.
+const FOLDS = [
+  ['M-30-30V34C24 58 58 116 116 120 160 122 196 98 230 84V-30Z', 74, 104, 'M230 118C176 120 158 168 104 176 66 182 40 196 22 230H230Z', 176, 146],
+  ['M230-30V140C190 118 178 62 124 48 84 38 52 14 40-30Z', 142, 54, 'M-30 78C28 80 52 138 104 152 146 162 168 190 176 230H-30Z', 44, 112],
+  ['M-30 142C12 46 104 14 230 52V-30H-30Z', 52, 62, 'M230 96C158 82 108 122 82 158 60 188 20 196-30 190V230H230Z', 116, 122],
+  ['M84-30C46 34 128 72 108 132 96 170 44 176-30 168V-30Z', 104, 92, 'M230 22C172 48 190 104 156 136 130 160 128 196 132 230H230Z', 176, 98],
+  ['M-30 66C40 20 92 104 146 74 186 52 200 10 206-30H-30Z', 112, 80, 'M230 60C196 128 140 120 96 142 52 164 34 200 30 230H230Z', 150, 124],
+];
 const mix = (s) => [...s].reduce((n, c) => Math.imul(n ^ c.codePointAt(0), 16777619) >>> 0, 2166136261);
-const scene = (id) => { const n = mix(id), [deep, mid, light] = SCENES[(n >>> 7) % SCENES.length]; return { '--deep': deep, '--mid': mid, '--light': light, '--x': `${[12, 86, 74, 26][(n >>> 11) % 4]}%`, '--y': `${[108, -6, 92, 8][(n >>> 15) % 4]}%`, '--gap': `${15 + ((n >>> 19) % 9)}px` }; };
-export const Art = ({ id }) => html`<span class="art-bg" aria-hidden="true" style=${scene(id)}></span>`;
-export function Tile({ id, name, foot, href, chips, clip, base = '', menu, cls = '', drop }) {
-  const [over, hover] = usePeek();
-  return html`<article class="card tile ${cls}" style=${scene(id)} ...${drop} ...${hover}><${Link} href=${href} class="card-link" aria-label=${name} />
-    <div class="cover"><${Art} id=${id} />${over && clip && html`<${Peek} v=${{ clip }} base=${base} />`}
-      ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="13" /></span>`)}</span>`}</div>
-    <div class="tile-foot"><div><h3 title=${name}>${name}</h3><p>${foot}</p></div>${menu}</div></article>`;
+const lookOf = (id) => [(mix(id) >>> 7) % SCENES.length, (mix(id) >>> 12) % FOLDS.length];
+// Picks colours and a shape for each one from its id, so they stay the same, but never those of the two before it.
+export function scenes(list) {
+  const out = new Map(), last = [];
+  for (const { id } of [...list].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0) || (a.id < b.id ? -1 : 1))) {
+    const look = lookOf(id).map((n, i) => { const all = [SCENES, FOLDS][i].length; while (last.some((x) => x[i] === n)) n = (n + 1) % all; return n; });
+    out.set(id, look); last.push(look); if (last.length > 2) last.shift();
+  }
+  return out;
 }
-export const FolderCard = ({ f, href, menu, drop, base }) => html`<${Tile} cls="folder" id=${f.id} name=${f.name} foot=${[plural(f.items, 'item'), f.updated_at && ago(f.updated_at)].filter(Boolean).join(' · ')} clip=${f.clip} ...${{ href, menu, drop, base }} />`;
+let drawn = 0;
+export function Art({ id, look }) {
+  const key = useRef(); key.current ??= `art${++drawn}`;
+  const k = key.current, [colours, shape] = look ?? lookOf(id), [top, low, one, two, shade] = SCENES[colours], [a, ax, ay, b, bx, by] = FOLDS[shape];
+  const light = (name, x, y, r, c, o) => html`<radialGradient id=${k + name} gradientUnits="userSpaceOnUse" cx=${x} cy=${y} r=${r}><stop stop-color=${c} stop-opacity=${o} /><stop offset=".55" stop-color=${c} stop-opacity=${o * 0.36} /><stop offset="1" stop-color=${c} stop-opacity="0" /></radialGradient>`;
+  return html`<svg class="art-bg" aria-hidden="true" viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice"><defs>
+      <linearGradient id=${`${k}g`} x1=".1" y1="0" x2=".8" y2="1"><stop stop-color=${top} /><stop offset="1" stop-color=${low} /></linearGradient>
+      ${light('a', ax, ay, 118, one, 0.95)}${light('b', bx, by, 104, two, 0.72)}${light('l', ax, ay, 74, '#fff', 0.75)}${light('m', bx, by, 66, '#fff', 0.4)}${light('s', 16, 204, 150, shade, 0.9)}</defs>
+    <rect width="200" height="200" fill=${`url(#${k}g)`} /><rect width="200" height="200" fill=${`url(#${k}s)`} />
+    <g class="fold two"><path d=${b} fill=${`url(#${k}b)`} /><path d=${b} fill="none" stroke=${`url(#${k}m)`} stroke-width=".7" /></g>
+    <g class="fold"><path d=${a} fill=${`url(#${k}a)`} /><path d=${a} fill="none" stroke=${`url(#${k}l)`} stroke-width=".8" /></g></svg>`;
+}
+export function Tile({ id, look, name, sub, foot, href, chips, clip, base = '', menu, cls = '', drop }) {
+  const [over, hover] = usePeek();
+  return html`<article class="card tile ${cls}" ...${drop} ...${hover}><${Link} href=${href} class="card-link" aria-label=${name} />
+    <div class="cover"><${Art} id=${id} look=${look} />${over && clip && html`<${Peek} v=${{ clip }} base=${base} />`}
+      ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="14" /></span>`)}</span>`}
+      <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>
+    <div class="tile-foot"><span>${foot}</span>${menu}</div></article>`;
+}
+export const FolderCard = ({ f, look, href, menu, drop, base }) => html`<${Tile} cls="folder" id=${f.id} look=${look} name=${f.name} sub=${plural(f.items, 'item')} foot=${f.updated_at ? `Updated ${ago(f.updated_at)}` : 'Folder'} chips=${[['folder', 'Folder']]} clip=${f.clip} ...${{ href, menu, drop, base }} />`;
