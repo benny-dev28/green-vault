@@ -76,6 +76,13 @@ test('projects, nested folders and moves', async () => {
   project = (await owner('POST', '/api/projects', { name: 'Harbour film' })).json;
   folder = (await owner('POST', '/api/folders/ensure', { project_id: project.id, parent_id: null, path: ['Cuts'] })).json;
   sub = (await owner('POST', '/api/folders/ensure', { project_id: project.id, parent_id: null, path: ['Cuts', 'Day 1'] })).json;
+  // A project can be pinned and given its own cover without touching its name.
+  const seen = async () => (await owner('GET', '/api/projects')).json.projects.find((p) => p.id === project.id), before = await seen();
+  assert.equal(before.pinned, false); assert.equal(before.look, null);
+  await owner('PATCH', `/api/projects/${project.id}`, { pinned: true, look: '3' });
+  assert.deepEqual([(await seen()).pinned, (await seen()).look, (await seen()).name], [true, '3', before.name]);
+  await owner('PATCH', `/api/projects/${project.id}`, { pinned: false, look: '<b>' });
+  assert.deepEqual([(await seen()).pinned, (await seen()).look], [false, null]);
   assert.equal((await owner('GET', `/api/projects/${project.id}/contents`)).json.folders[0].items, 1);
   assert.equal((await owner('PATCH', `/api/folders/${folder.id}`, { parent_id: sub.id })).status, 400);
   assert.equal((await owner('POST', '/api/folders', { name: 'no project' })).status, 404);

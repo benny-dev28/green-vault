@@ -51,6 +51,9 @@ CREATE TABLE events (
   project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
   asset_id TEXT REFERENCES assets(id) ON DELETE CASCADE,
   actor TEXT NOT NULL, detail TEXT, created_at INTEGER NOT NULL);
+`, `
+ALTER TABLE projects ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE projects ADD COLUMN look TEXT;
 `];
 
 export function openDb(dataDir) {

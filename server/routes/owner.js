@@ -67,7 +67,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   // Projects
   r.get('/projects', (_req, res) => {
     res.json({ projects: db.all('SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY created_at DESC').map((p) => ({
-      id: p.id, name: p.name, created_at: p.created_at,
+      id: p.id, name: p.name, created_at: p.created_at, pinned: !!p.pinned, look: p.look,
       updated_at: Math.max(p.created_at, db.get('SELECT max(updated_at) t FROM assets WHERE project_id = ? AND deleted_at IS NULL', p.id).t ?? 0),
       shared: db.get('SELECT count(*) c FROM shares WHERE project_id = ? AND (expires_at IS NULL OR expires_at > ?)', p.id, Date.now()).c > 0,
       ...db.get('SELECT count(DISTINCT a.id) files, coalesce(sum(v.size + v.extra_size), 0) bytes FROM assets a JOIN versions v ON v.asset_id = a.id WHERE a.project_id = ? AND a.deleted_at IS NULL', p.id),
@@ -79,7 +79,9 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   });
   r.patch('/projects/:id', (req, res) => {
     const p = model.project(req.params.id);
-    db.run('UPDATE projects SET name = ? WHERE id = ?', text(req.body.name, 'The project name'), p.id);
+    if (req.body.name !== undefined) db.run('UPDATE projects SET name = ? WHERE id = ?', text(req.body.name, 'The project name'), p.id);
+    if (req.body.pinned !== undefined) db.run('UPDATE projects SET pinned = ? WHERE id = ?', req.body.pinned ? 1 : 0, p.id);
+    if (req.body.look !== undefined) db.run('UPDATE projects SET look = ? WHERE id = ?', /^([0-7]|picture)$/.test(req.body.look) ? req.body.look : null, p.id);
     res.json({ ok: true });
   });
   r.get('/projects/:id/contents', (req, res) => {

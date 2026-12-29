@@ -181,10 +181,10 @@ const routes = [
   }],
   ['GET /projects', () => ({ projects: all('projects', (p) => !p.deleted_at).sort((a, b) => b.created_at - a.created_at).map((p) => {
     const fs = all('files', (f) => f.project_id === p.id && alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at);
-    return { id: p.id, name: p.name, created_at: p.created_at, updated_at: Math.max(p.created_at, ...fs.map((f) => f.updated_at)), shared: all('shares', (s) => s.project_id === p.id && !(s.expires_at < Date.now() && s.expires_at)).length > 0, files: fs.length, bytes: fs.reduce((s, f) => s + size(f), 0), ...((v) => ({ cover: v?.thumb ?? null, clip: v?.clip ?? null }))(fs.map(latest).find((v) => v.thumb)) };
+    return { id: p.id, name: p.name, created_at: p.created_at, pinned: !!p.pinned, look: p.look ?? null, updated_at: Math.max(p.created_at, ...fs.map((f) => f.updated_at)), shared: all('shares', (s) => s.project_id === p.id && !(s.expires_at < Date.now() && s.expires_at)).length > 0, files: fs.length, bytes: fs.reduce((s, f) => s + size(f), 0), ...((v) => ({ cover: v?.thumb ?? null, clip: v?.clip ?? null }))(fs.map(latest).find((v) => v.thumb)) };
   }) })],
   ['POST /projects', (_, b) => { editor(); return save('projects', { id: newId(), name: title(b.name, 'The project name'), created_at: Date.now(), deleted_at: null }); }],
-  ['PATCH /projects/:', ([id], b) => { editor(); project(id); return patch('projects', id, { name: title(b.name, 'The project name') }); }],
+  ['PATCH /projects/:', ([id], b) => { editor(); project(id); return patch('projects', id, { ...(b.name !== undefined && { name: title(b.name, 'The project name') }), ...(b.pinned !== undefined && { pinned: !!b.pinned }), ...(b.look !== undefined && { look: /^([0-7]|picture)$/.test(b.look) ? b.look : null }) }); }],
   ['GET /projects/:/contents', ([id], _, q) => {
     const p = project(id), at = q.get('folder') || null;
     if (at && folder(at).project_id !== id) throw oops('Not found', 404);
