@@ -1,6 +1,6 @@
 // What the page gets from Supabase when it runs as its own website: accounts, saved data and files.
 // It offers the same small set of tools claude.ai gives the hosted version, so the rest is shared.
-import { SUPABASE_URL, SUPABASE_KEY } from '../config.js';
+import { SUPABASE_URL, SUPABASE_KEY, GOOGLE_CLIENT_ID } from '../config.js';
 
 export const claudeTags = false;
 export const limits = { file: 50 * 1024 ** 2, target: 44e6, any: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
@@ -208,10 +208,11 @@ export async function askReview(url, method, body) {
   const [, token, rest] = /^\/s\/([^/?]+)(.*)$/.exec(url), pass = `review:${token}`;
   const r = await fetch(`${SUPABASE_URL}/functions/v1/review`, {
     method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token, client: guest, grant: grants.get(token) || keep(pass), method, path: rest || '/', body }),
+    body: JSON.stringify({ token, client: guest, grant: grants.get(token) || keep(pass), pass: keep('pass'), method, path: rest || '/', body }),
   }).catch(() => { throw say("Can't reach this review. Check your connection and try again."); });
   const b = await r.json().catch(() => ({}));
   if (!r.ok) throw say(b.error || 'Something went wrong. Try again.', r.status);
+  if (b.pass) { keep('pass', b.pass); ahead.clear(); }
   if (b.grant) { grants.set(token, b.grant); keep(pass, b.grant); }
   // A video keeps the address it started with for two hours, so it isn't reloaded while someone watches.
   const until = Date.now() + 2 * 3600_000, add = (id, u) => { if (id && u && !(links.get(id)?.until > Date.now())) links.set(id, { url: SUPABASE_URL + u, until }); };
@@ -223,6 +224,24 @@ export async function askReview(url, method, body) {
   if (rest.startsWith('/download/')) b.url = SUPABASE_URL + b.url;
   return b;
 }
+
+// ---- Google sign-in for clients: one tap, no account to create
+let gsi = null;
+const loadGoogle = () => (gsi ??= new Promise((ok, no) => {
+  const s = Object.assign(document.createElement('script'), { src: 'https://accounts.google.com/gsi/client', async: true, onload: ok, onerror: () => { gsi = null; no(say("Google sign-in couldn't load. Check your connection or ad blocker.")); } });
+  document.head.append(s);
+}).then(() => globalThis.google.accounts.id));
+export const google = GOOGLE_CLIENT_ID ? {
+  // Shows Google's own "Continue as..." bubble, and its button when there is a place for one.
+  async offer(done, button) {
+    const id = await loadGoogle();
+    id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: (r) => done(r.credential), auto_select: true, itp_support: true, use_fedcm_for_prompt: true, cancel_on_tap_outside: false, context: 'use' });
+    if (button) id.renderButton(button, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', width: 300 });
+    id.prompt();
+  },
+  hide() { globalThis.google?.accounts.id.cancel(); },
+  forget() { keep('pass', ''); globalThis.google?.accounts.id.disableAutoSelect(); },
+} : null;
 
 // ---- lets phones and computers install the site like an app
 if ('serviceWorker' in navigator) {

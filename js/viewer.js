@@ -195,7 +195,7 @@ function Reply({ base, v, c, perms, done }) {
   const [body, set] = useState(''), [email, setEmail] = useState(saved('email')), [name, setName] = useState(saved('name')), [asked] = useState(!perms.known && !saved('name')), ref = useRef();
   useEffect(() => ref.current.focus(), []);
   const send = async (e) => { e.preventDefault(); try { await api(`${base}/versions/${v.id}/comments`, { method: 'POST', body: { parent_id: c.id, body, name, email: email.trim() } }); done(); } catch (x) { fail(x); } };
-  return html`<form class="composer inline" onSubmit=${send}>${asked && html`<${Who} ...${{ email, setEmail, name, setName, perms }} />`}
+  return html`<form class="composer inline" onSubmit=${send}>${asked && !perms.known && html`<${Who} ...${{ email, setEmail, name, setName, perms }} />`}
     <textarea ref=${ref} rows="2" aria-label="Reply" placeholder=${`Reply to ${c.author}`} value=${body} onInput=${(e) => set(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e); }}></textarea>
     <div><span class="grow"></span><button class="btn small primary" disabled=${!body.trim() || (!perms.known && !name.trim())}>Reply</button></div></form>`;
 }
@@ -215,7 +215,7 @@ function Composer({ v, base, perms, timed, time, media, input, drawing, setDrawi
     setBusy(false);
   };
   return html`<form class="composer" onSubmit=${send}>
-    ${asked ? html`<${Who} ...${{ email, setEmail, name, setName, perms }} />` : !perms.known && html`<p class="as">Commenting as <b>${name}</b><button type="button" class="text" onClick=${() => setAsked(true)}>Edit</button></p>`}
+    ${asked && !perms.known ? html`<${Who} ...${{ email, setEmail, name, setName, perms }} />` : perms.viewer ? html`<p class="as" title=${perms.viewer.email}>Commenting as <b>${perms.viewer.name}</b><button type="button" class="text" onClick=${perms.leave}>Not you?</button></p>` : !perms.known && html`<p class="as">Commenting as <b>${name}</b><button type="button" class="text" onClick=${() => setAsked(true)}>Edit</button></p>`}
     <textarea ref=${input} rows="3" aria-label="Comment" placeholder="Leave a comment" value=${body} onFocus=${() => media.current?.pause()} onInput=${(e) => set(e.target.value)}
       onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e); if (e.key === 'Escape') e.target.blur(); }}></textarea>
     <div>${timed && v.playable && html`<label class="chip"><input type="checkbox" checked=${pin || strokes.length > 0} onChange=${(e) => setPin(e.target.checked)} />${timecode(time, v.fps)}</label>`}
