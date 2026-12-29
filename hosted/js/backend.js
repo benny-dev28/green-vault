@@ -165,7 +165,10 @@ const routes = [
   ['GET /activity', async () => { const list = events(), name = await people(list.map((e) => e.by)); return { events: list.map((e) => ({ ...e, actor: e.author || name(e.by) })) }; }],
   ['POST /activity/seen', async () => { if (uid && events().some((e) => e.unseen)) await save('mine', { id: 'seen', at: Date.now() }); }],
   ['PATCH /settings', async (_, b) => { await account.setName(title(b.name, 'Your name')); tell(); }],
-  ['GET /recent', () => ({ assets: all('files', (f) => alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at).slice(0, 10).map(withProject) })],
+  ['GET /recent', (_, __, q) => {
+    const live = all('files', (f) => alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at), also = (q.get('also') || '').split(',');
+    return { assets: live.filter((f, i) => i < 10 || also.includes(f.id)).map(withProject) };
+  }],
   ['GET /search', async (_, __, q) => {
     const want = (q.get('q') || '').trim().toLowerCase(), has = (s) => s.toLowerCase().includes(want);
     if (!want) return { projects: [], folders: [], assets: [], comments: [] };

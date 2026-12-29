@@ -136,6 +136,13 @@ export function Confirm({ title, children, action, onYes, onClose }) {
     <button class="btn" onClick=${onClose}>Cancel</button>
     <button class="btn danger" disabled=${busy} onClick=${async () => { setBusy(true); try { await onYes(); } catch (e) { fail(e); } onClose(); }}>${action}</button></footer><//>`;
 }
+// Opens a menu upwards when the screen's edge, the phone's bottom bar or the upload box is in the way below.
+function place(el) {
+  if (!el || el.closest('.side, .controls')) return;
+  const by = el.parentElement.getBoundingClientRect(), left = by.right - el.offsetWidth, tall = el.offsetHeight + 8;
+  const floor = Math.min(innerHeight, ...[...document.querySelectorAll('.tray, .side')].map((x) => x.getBoundingClientRect()).filter((r) => r.top > by.bottom && r.left < by.right && r.right > left).map((r) => r.top));
+  if (by.bottom + tall > floor && by.top > tall) el.classList.add('above');
+}
 export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn' }) {
   const [open, set] = useState(false), ref = useRef();
   useEffect(() => {
@@ -146,7 +153,7 @@ export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn' }
   }, [open]);
   return html`<div class="menu" ref=${ref}>
     <button class=${cls} aria-label=${label} aria-expanded=${open} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); set(!open); }}>${children || html`<${Icon} i=${icon} />`}</button>
-    ${open && html`<div class="menu-list">${items.filter(Boolean).map((it) => html`<button class=${it.danger ? 'danger' : ''} onClick=${(e) => { e.stopPropagation(); set(false); it.run(); }}>${it.label}${it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
+    ${open && html`<div class="menu-list" ref=${place}>${items.filter(Boolean).map((it) => html`<button class=${it.danger ? 'danger' : ''} onClick=${(e) => { e.stopPropagation(); set(false); it.run(); }}>${it.label}${it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
   </div>`;
 }
 
@@ -198,19 +205,34 @@ export function AssetCard({ a, base, href, menu, drag, note }) {
       <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
   </article>`;
 }
-// Soft cover art for projects and folders. The same name and id always give the same picture.
-const SCENES = [['#0c5a45', '#27b77e', '#7fe3b0'], ['#0d4a63', '#1f9fb0', '#8fe6dc'], ['#1b5136', '#5aa84e', '#cfe58a'], ['#17406e', '#2f86c9', '#8fd6f2'], ['#0b5550', '#2aa198', '#a6ecc9'], ['#2c4a75', '#4f8f8b', '#9fe0b4']];
+// Remembers the last files opened in this browser.
+let trail = {};
+try { trail = JSON.parse(localStorage.getItem('opened')) || {}; } catch { /* storage is off */ }
+export const opened = () => trail;
+export function markOpened(id) {
+  trail = Object.fromEntries([[id, Date.now()], ...Object.entries(trail).filter(([k]) => k !== id)].slice(0, 8));
+  try { localStorage.setItem('opened', JSON.stringify(trail)); } catch { /* only lasts until the page closes */ }
+}
+
+// Cover art for projects and folders: the rings of a vault dial in a soft light. The same id always
+// gives the same picture.
+const SCENES = [['#123f34', '#2a9d74', '#9fe8c4'], ['#12384a', '#2c8b9c', '#a5e3e0'], ['#24432f', '#6a9f5c', '#d9e8a6'], ['#1b3350', '#4380ac', '#aad6ee'], ['#3a3428', '#a08a55', '#f0dfae'], ['#2b3345', '#6f86a8', '#c4d6ec']];
 const mix = (s) => [...s].reduce((n, c) => Math.imul(n ^ c.codePointAt(0), 16777619) >>> 0, 2166136261);
-export function Art({ id }) {
-  const n = mix(id), [deep, mid, light] = SCENES[(n >>> 7) % SCENES.length];
-  return html`<span class="art-bg" aria-hidden="true" style=${{ '--deep': deep, '--mid': mid, '--light': light, '--turn': `${(n >> 4) % 360}deg`, '--x': `${68 + ((n >> 13) % 16)}%`, '--y': `${28 + ((n >> 18) % 30)}%` }}><i></i></span>`;
-}
-export function Tile({ id, name, sub, foot, href, chips, clip, base = '', menu, cls = '', drop }) {
+const scene = (id) => { const n = mix(id), [deep, mid, light] = SCENES[(n >>> 7) % SCENES.length]; return { '--deep': deep, '--mid': mid, '--light': light, '--x': `${[12, 86, 74, 26][(n >>> 11) % 4]}%`, '--y': `${[108, -6, 92, 8][(n >>> 15) % 4]}%`, '--gap': `${15 + ((n >>> 19) % 9)}px` }; };
+export const Art = ({ id }) => html`<span class="art-bg" aria-hidden="true" style=${scene(id)}></span>`;
+export function Tile({ id, name, foot, href, chips, clip, base = '', menu, cls = '', drop }) {
   const [over, hover] = usePeek();
-  return html`<article class="card tile ${cls}" ...${drop} ...${hover}><${Link} href=${href} class="card-link" aria-label=${name} />
+  return html`<article class="card tile ${cls}" style=${scene(id)} ...${drop} ...${hover}><${Link} href=${href} class="card-link" aria-label=${name} />
     <div class="cover"><${Art} id=${id} />${over && clip && html`<${Peek} v=${{ clip }} base=${base} />`}
-      ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="13" /></span>`)}</span>`}
-      <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>
-    <div class="tile-foot"><span>${foot}</span>${menu}</div></article>`;
+      ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="13" /></span>`)}</span>`}</div>
+    <div class="tile-foot"><div><h3 title=${name}>${name}</h3><p>${foot}</p></div>${menu}</div></article>`;
 }
-export const FolderCard = ({ f, href, menu, drop, base }) => html`<${Tile} cls="folder" id=${f.id} name=${f.name} sub=${plural(f.items, 'item')} foot=${f.updated_at ? `Updated ${ago(f.updated_at)}` : 'Folder'} chips=${[['folder', 'Folder']]} clip=${f.clip} ...${{ href, menu, drop, base }} />`;
+export const FolderCard = ({ f, href, menu, drop, base }) => html`<${Tile} cls="folder" id=${f.id} name=${f.name} foot=${[plural(f.items, 'item'), f.updated_at && ago(f.updated_at)].filter(Boolean).join(' · ')} clip=${f.clip} ...${{ href, menu, drop, base }} />`;
+
+// A slim card for getting back to a file quickly.
+export function Quick({ a }) {
+  const v = a.version, [over, hover] = usePeek(), at = opened()[a.id] ?? 0;
+  return html`<article class="card quick" ...${hover}><${Link} href="/a/${a.id}" class="card-link" aria-label=${a.name} />
+    <span class="thumb">${v.thumb && fileUrl('', 'thumb', v) ? html`<img src=${fileUrl('', 'thumb', v)} alt="" />` : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size="20" /></span>`}${over && v.kind === 'video' && v.playable && html`<${Peek} v=${v} />`}</span>
+    <span class="what"><b title=${a.name}>${a.name}</b><small>${at > a.updated_at ? 'Opened' : 'Uploaded'} ${ago(Math.max(at, a.updated_at))} · ${a.project}</small></span></article>`;
+}
