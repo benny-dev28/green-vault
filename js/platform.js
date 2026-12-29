@@ -44,7 +44,7 @@ export const account = {
 };
 
 // ---- saved data: every list is loaded once, then kept up to date across your devices
-const LISTS = ['projects', 'folders', 'files', 'decisions', 'comments', 'mine'];
+const LISTS = ['projects', 'folders', 'files', 'decisions', 'comments', 'mine', 'shares', 'visits'];
 const store = Object.fromEntries(LISTS.map((k) => [k, new Map()])), hear = Object.fromEntries(LISTS.map((k) => [k, new Set()]));
 let uid = null, loading = null, lastLoad = 0;
 const snap = (kind) => ({ docs: [...store[kind]].map(([id, data]) => ({ id, exists: true, data: () => data })), metadata: { fromCache: false, hasPendingWrites: false } });
@@ -136,6 +136,28 @@ export async function use(name) {
   if (!s || (recovering && !account.done)) return null;
   if (!uid) { uid = s.user.id; live(); }
   return { db, assets, user }[name] ?? null;
+}
+
+// ---- review links: clients have no account, so the "review" function answers for them
+export const shares = true;
+const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch { /* storage is off */ } return v ?? ''; };
+let guest = keep('guest');
+if (!guest) { guest = Array.from(crypto.getRandomValues(new Uint8Array(20)), (n) => n.toString(16).padStart(2, '0')).join(''); keep('guest', guest); }
+const grants = new Map();
+export async function askReview(url, method, body) {
+  const [, token, rest] = /^\/s\/([^/?]+)(.*)$/.exec(url), pass = `review:${token}`;
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/review`, {
+    method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, client: guest, grant: grants.get(token) || keep(pass), method, path: rest || '/', body }),
+  }).catch(() => { throw say("Can't reach this review. Check your connection and try again."); });
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) throw say(b.error || 'Something went wrong. Try again.', r.status);
+  if (b.grant) { grants.set(token, b.grant); keep(pass, b.grant); }
+  // A video keeps the address it started with for two hours, so it isn't reloaded while someone watches.
+  const until = Date.now() + 2 * 3600_000, add = (id, u) => { if (id && u && !(links.get(id)?.until > Date.now())) links.set(id, { url: SUPABASE_URL + u, until }); };
+  for (const a of [...(b.assets || []), ...(b.version ? [b] : [])]) { add(a.version.id, a.version.url); add(a.version.thumb, a.version.thumb_url); }
+  if (rest.startsWith('/download/')) b.url = SUPABASE_URL + b.url;
+  return b;
 }
 
 // ---- lets phones and computers install the site like an app

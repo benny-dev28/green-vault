@@ -2,9 +2,9 @@
 // server version, using the database (db) and file storage (assets) that platform.js provides:
 // claude.ai's in hosted/js/platform.js, or Supabase's in cloud/js/platform.js.
 import { prepare, Refused } from './media.js';
-import { use, blobUrl, saveBlob, limits, signedOut, account, claudeTags } from './platform.js';
+import { use, blobUrl, saveBlob, limits, signedOut, account, claudeTags, shares, askReview } from './platform.js';
 
-export { account, claudeTags };
+export { account, claudeTags, shares };
 export const hosted = true;
 export const LIMIT_NOTE = `${limits.note} Larger videos are turned into a smaller review copy as they upload, up to about ${Math.floor((limits.target * 8) / 364_000 / 60)} minutes each.`;
 
@@ -30,8 +30,8 @@ const SAY = {
 const explain = (e) => (e?.code ? oops(SAY[e.code] ?? (e.code in SAY ? e.message : "Couldn't save that. Check your connection and try again.")) : e);
 
 // ---- start-up: connect, then keep a live copy of every list in memory
-const NAMES = ['projects', 'folders', 'files', 'decisions', 'comments'];
-const mem = { projects: new Map(), folders: new Map(), files: new Map(), decisions: new Map(), comments: new Map(), mine: new Map() };
+const NAMES = ['projects', 'folders', 'files', 'decisions', 'comments', ...(shares ? ['shares', 'visits'] : [])];
+const mem = { projects: new Map(), folders: new Map(), files: new Map(), decisions: new Map(), comments: new Map(), mine: new Map(), shares: new Map(), visits: new Map() };
 let db, assets, user, uid = null, can = { edit: false, write: false }, usage = null, broken = null;
 
 let told = false;
@@ -70,7 +70,7 @@ const patch = (name, id, cols) => save(name, { ...need(name, id), ...cols });
 async function drop(name, id) { try { await refOf(name, id).delete(); } catch (e) { throw explain(e); } mem[name].delete(id); }
 
 // ---- rules
-const GONE = { projects: 'That project no longer exists.', folders: 'That folder no longer exists.', files: 'That file no longer exists.', comments: 'That comment was already deleted.' };
+const GONE = { projects: 'That project no longer exists.', folders: 'That folder no longer exists.', files: 'That file no longer exists.', comments: 'That comment was already deleted.', shares: 'That link was already deleted.' };
 function need(name, id) { const x = mem[name].get(id); if (!x) throw oops(GONE[name] ?? 'Not found', 404); return x; }
 const all = (name, test) => [...mem[name].values()].filter(test);
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
@@ -119,6 +119,8 @@ async function purge(type, id) {
     if (mem.decisions.has(f.id)) await drop('decisions', f.id);
     await drop('files', f.id);
   }
+  const lost = all('shares', (s) => s.project_id === id || folders.includes(s.folder_id) || files.some((f) => f.id === s.asset_id));
+  for (const s of lost) { await drop('shares', s.id); if (mem.visits.has(s.id)) await drop('visits', s.id); }
   for (const f of folders.reverse()) await drop('folders', f);
   if (type === 'project') await drop('projects', id);
   measure();
@@ -128,20 +130,37 @@ function events() {
   const seen = mem.mine.get('seen')?.at ?? 0, out = [];
   for (const f of mem.files.values()) {
     if (!alive(f, f.folder_id)) continue;
-    const add = (type, by, at, detail) => { if (by !== uid) out.push({ type, by, asset_id: f.id, asset: f.name, version: versionJson(latest(f)), project: mem.projects.get(f.project_id).name, detail, created_at: at, unseen: at > seen }); };
+    const add = (type, by, at, detail, author) => { if (by !== uid) out.push({ type, by, author, asset_id: f.id, asset: f.name, version: versionJson(latest(f)), project: mem.projects.get(f.project_id).name, detail, created_at: at, unseen: at > seen }); };
     const ids = f.versions.map((v) => v.id);
-    for (const c of mem.comments.values()) if (ids.includes(c.version_id)) add('comment', c.by, c.created_at, c.body.slice(0, 200));
+    for (const c of mem.comments.values()) if (ids.includes(c.version_id)) add('comment', c.by, c.created_at, c.body.slice(0, 200), c.author);
     const d = mem.decisions.get(f.id);
-    if (d && d.status !== 'review') add(d.status, d.by, d.at);
+    if (d && d.status !== 'review') add(d.status, d.by, d.at, null, d.author);
   }
   return out.sort((a, b) => b.created_at - a.created_at).slice(0, 60);
+}
+
+// ---- review links
+const shareJson = ({ pw, ...s }) => ({ ...s, has_password: !!pw, url: `${location.origin}${location.pathname}#s-${s.token}`, views: mem.visits.get(s.id)?.views ?? 0, last_viewed_at: mem.visits.get(s.id)?.last ?? null });
+async function shareFields(b) {
+  const o = {};
+  if ('title' in b) o.title = title(b.title, 'The link title');
+  if ('password' in b) o.pw = b.password ? await hashPassword(title(b.password, 'The password')) : null;
+  if ('expires_at' in b) o.expires_at = Number.isSafeInteger(b.expires_at) ? b.expires_at : null;
+  for (const k of ['allow_download', 'allow_comments', 'allow_approve']) if (k in b) o[k] = !!b[k];
+  return o;
+}
+async function hashPassword(pw) {
+  const hex = (b) => Array.from(new Uint8Array(b), (n) => n.toString(16).padStart(2, '0')).join('');
+  const salt = crypto.getRandomValues(new Uint8Array(16)), rounds = 210_000;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  return `${hex(salt)}:${rounds}:${hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, key, 256))}`;
 }
 
 // ---- the same addresses the server answers
 const TYPES = { project: 'projects', folder: 'folders', asset: 'files' };
 const routes = [
   ['GET /me', async () => ({ ...can, name: uid ? (await people([uid]))(uid) : '', email: await account?.email(), used: usage?.bytes ?? [...mem.files.values()].reduce((s, f) => s + size(f), 0), max: usage?.maxBytes, files: mem.files.size, unseen: events().filter((e) => e.unseen).length })],
-  ['GET /activity', async () => { const list = events(), name = await people(list.map((e) => e.by)); return { events: list.map((e) => ({ ...e, actor: name(e.by) })) }; }],
+  ['GET /activity', async () => { const list = events(), name = await people(list.map((e) => e.by)); return { events: list.map((e) => ({ ...e, actor: e.author || name(e.by) })) }; }],
   ['POST /activity/seen', async () => { if (uid && events().some((e) => e.unseen)) await save('mine', { id: 'seen', at: Date.now() }); }],
   ['PATCH /settings', async (_, b) => { await account.setName(title(b.name, 'Your name')); tell(); }],
   ['GET /recent', () => ({ assets: all('files', (f) => alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at).slice(0, 10).map(withProject) })],
@@ -155,7 +174,7 @@ const routes = [
       projects: all('projects', (p) => !p.deleted_at && has(p.name)).sort(byName).slice(0, 6).map((p) => ({ id: p.id, name: p.name, files: live.filter((f) => f.project_id === p.id).length })),
       folders: all('folders', (f) => alive(f, f.parent_id) && has(f.name)).sort(byName).slice(0, 6).map((f) => ({ id: f.id, name: f.name, project_id: f.project_id, project: mem.projects.get(f.project_id).name })),
       assets: live.filter((f) => has(f.name)).sort(byName).slice(0, 12).map(withProject),
-      comments: said.map((c) => ({ asset_id: owner.get(c.version_id).id, asset: owner.get(c.version_id).name, body: c.body.slice(0, 140), author: name(c.by ?? uid) })),
+      comments: said.map((c) => ({ asset_id: owner.get(c.version_id).id, asset: owner.get(c.version_id).name, body: c.body.slice(0, 140), author: c.author || name(c.by ?? uid) })),
     };
   }],
   ['GET /projects', () => ({ projects: all('projects', (p) => !p.deleted_at).sort((a, b) => b.created_at - a.created_at).map((p) => {
@@ -204,7 +223,7 @@ const routes = [
   ['POST /assets/:/decision', ([id], b) => decide(file(id), b.status)],
   ['GET /versions/:/comments', async ([id]) => {
     const list = notes(id).sort((a, b) => a.created_at - b.created_at), name = await people(list.map((c) => c.by ?? uid));
-    return { comments: list.map((c) => { const mine = c.internal || (!!uid && c.by === uid); return { ...c, author: name(c.by ?? uid), is_owner: mine, mine, drawing: c.drawing ? JSON.parse(c.drawing) : null }; }) };
+    return { comments: list.map((c) => { const mine = c.internal || (!!uid && c.by === uid); return { ...c, author: c.author || name(c.by ?? uid), is_owner: mine, mine, drawing: c.drawing ? JSON.parse(c.drawing) : null }; }) };
   }],
   ['POST /versions/:/comments', async ([id], b) => {
     const body = String(b.body ?? '').trim();
@@ -228,6 +247,17 @@ const routes = [
     for (const k of kids) await drop(name, k.id);
     await drop(name, id);
   }],
+  ['GET /shares', () => ({ shares: all('shares', (s) => mem.projects.has(s.project_id) && !mem.projects.get(s.project_id).deleted_at).sort((a, b) => b.created_at - a.created_at).map((s) => ({ ...shareJson(s), project: mem.projects.get(s.project_id).name })) })],
+  ['POST /shares', async (_, b) => {
+    editor();
+    const a = b.asset_id ? file(b.asset_id) : null, f = !a && b.folder_id ? folder(b.folder_id) : null, p = project(a?.project_id ?? f?.project_id ?? b.project_id);
+    return shareJson(await save('shares', {
+      id: newId(), token: newId() + newId(), title: a?.name ?? f?.name ?? p.name, project_id: p.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
+      pw: null, expires_at: null, allow_download: false, allow_comments: true, allow_approve: true, created_at: Date.now(), ...(await shareFields(b)),
+    }));
+  }],
+  ['PATCH /shares/:', async ([id], b) => { editor(); need('shares', id); return shareJson(await patch('shares', id, await shareFields(b))); }],
+  ['DELETE /shares/:', async ([id]) => { editor(); need('shares', id); await drop('shares', id); if (mem.visits.has(id)) await drop('visits', id); }],
   ['GET /trash', () => ({ days: 0, items: Object.entries(TYPES).flatMap(([type, name]) => all(name, (x) => x.deleted_at).map((x) => ({
     type, id: x.id, name: x.name, deleted_at: x.deleted_at, project: type === 'project' ? null : mem.projects.get(x.project_id)?.name, bytes: type === 'asset' ? size(x) : null,
   }))).sort((a, b) => b.deleted_at - a.deleted_at) })],
@@ -251,6 +281,7 @@ function decide(f, s) {
 }
 
 export async function api(url, { method = 'GET', body = {} } = {}) {
+  if (askReview && url.startsWith('/s/')) return askReview(url, method, body); // someone using a review link
   await start();
   if (broken) throw broken;
   const [path, q] = url.split('?');
@@ -263,7 +294,8 @@ export async function api(url, { method = 'GET', body = {} } = {}) {
 
 // ---- files
 export const fileUrl = (_base, kind, v) => blobUrl(kind === 'thumb' ? v.thumb : v.id);
-export async function download(_base, v) {
+export async function download(base, v) {
+  if (base && askReview) { location.assign((await askReview(`${base}/download/${v.id}`, 'GET')).url); return; }
   const ext = v.saved_ext, filename = ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + ext : v.filename;
   await saveBlob(v.id, filename);
 }

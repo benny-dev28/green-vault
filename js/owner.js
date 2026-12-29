@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares } from './ui.js';
 import { addFiles, addTree, readDrop, uploadDone, UploadTray } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -49,7 +49,7 @@ export function Owner({ path, me, reloadMe }) {
   else if (kind === 'a' && id) page = html`<${Asset} id=${id} ...${ctx} />`;
   else if (kind === 'notifications') page = html`<${Notifications} reloadMe=${reloadMe} />`;
   else if (kind === 'settings') page = html`<${Settings} me=${me} reloadMe=${reloadMe} signOut=${() => (account ? account.signOut() : api('/logout', { method: 'POST' }).then(() => location.assign('/'), fail))} />`;
-  else if (kind === 'links' && !hosted) page = html`<${Links} ...${ctx} />`;
+  else if (kind === 'links' && shares) page = html`<${Links} ...${ctx} />`;
   else if (kind === 'trash' && me.edit) page = html`<${Trash} ...${ctx} />`;
   else page = html`<div class="state"><p>That page doesn't exist.</p><${Link} href="/" class="btn">Go home<//></div>`;
   return html`<div class="shell ${kind === 'a' ? 'viewing' : ''} ${prefs().rail ? 'rail' : ''} ${prefs().small ? 'compact' : ''}">
@@ -86,7 +86,7 @@ function Home({ setDialog, close, me, newProject, upload }) {
       <div class="thumb">${p.cover ? html`<img src=${fileUrl('', 'thumb', { id: p.cover, thumb: p.cover })} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i="folder" size="34" /></span>`}</div>
       <div class="card-body"><h3 title=${p.name}>${p.name}</h3>${me.edit && html`<${Menu} label=${`Options for ${p.name}`} items=${[
         { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename project" label="Project name" value=${p.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/projects/${p.id}`, { name })} />`) },
-        !hosted && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: p.id }} onClose=${close} />`) },
+        shares && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: p.id }} onClose=${close} />`) },
         { label: 'Move to trash', danger: true, run: () => trash('project', p, refresh) }]} />`}
         <p>${plural(p.files, 'file')}<span>${bytes(p.bytes)}</span></p></div></article>`)}</div></section>`}
     ${over && html`<div class="overlay">Drop to upload</div>`}</main>`;
@@ -116,7 +116,7 @@ function Library({ id, folder, setDialog, close, me, upload, pick }) {
   });
   const rename = (type, x) => setDialog(html`<${NameDialog} title="Rename" label="Name" value=${x.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/${type}/${x.id}`, { name }).then(refresh)} />`);
   const items = (type, x) => [
-    !hosted && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: id, [`${type}_id`]: x.id }} onClose=${close} />`) },
+    shares && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: id, [`${type}_id`]: x.id }} onClose=${close} />`) },
     { label: 'Rename', run: () => rename(type === 'asset' ? 'assets' : 'folders', x) },
     { label: 'Move', run: () => setDialog(html`<${MoveDialog} projectId=${id} root=${data.project.name} item=${{ type, ...x }} onMove=${(to) => move({ type, id: x.id }, to)} onClose=${close} />`) },
     type === 'asset' && { label: 'Download', run: () => download('', x.version).catch(fail) },
@@ -126,7 +126,7 @@ function Library({ id, folder, setDialog, close, me, upload, pick }) {
     <nav class="crumbs" aria-label="Location"><${Link} href="/">Home<//>${folder && html`<${Link} href=${at()}>${data.project.name}<//>`}${data.crumbs.slice(0, -1).map((c) => html`<${Link} href=${at(c.id)}>${c.name}<//>`)}</nav>
     <div class="page-head"><h1>${data.crumbs.at(-1)?.name ?? data.project.name}</h1><span class="grow"></span>
       ${me.edit && html`<button class="btn" onClick=${() => setDialog(html`<${NameDialog} title="New folder" label="Folder name" action="Create folder" onClose=${close} onSave=${(name) => post('/folders', { project_id: id, parent_id: folder, name }).then(refresh)} />`)}><${Icon} i="folder" size="18" />New folder</button>
-      ${!hosted && html`<button class="btn" onClick=${() => setDialog(html`<${ShareDialog} target=${{ project_id: id, folder_id: folder }} onClose=${close} />`)}><${Icon} i="link" size="18" />Share</button>`}`}</div>
+      ${shares && html`<button class="btn" onClick=${() => setDialog(html`<${ShareDialog} target=${{ project_id: id, folder_id: folder }} onClose=${close} />`)}><${Icon} i="link" size="18" />Share</button>`}`}</div>
     ${empty && !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2></div>` : empty ? html`<div class="blank drop"><h2>Drop files or folders here</h2><p>${LIMIT_NOTE}</p><button class="btn primary" onClick=${() => pick(false)}>Choose files</button></div>` : ''}
     ${data.folders.length > 0 && html`<div class="grid folders">${data.folders.map((f) => html`<${FolderCard} key=${f.id} f=${f} href=${at(f.id)} drop=${{ ...dragItem('folder', f), ...dropOn(f) }} menu=${me.edit && html`<${Menu} label=${`Options for ${f.name}`} items=${items('folder', f)} />`} />`)}</div>`}
     ${data.assets.length > 0 && html`<div class="grid">${data.assets.map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" drag=${dragItem('asset', a)} menu=${me.edit && html`<${Menu} label=${`Options for ${a.name}`} items=${items('asset', a)} />`} />`)}</div>`}
@@ -160,7 +160,9 @@ function ShareDialog({ target, share, onClose, onChange }) {
     } catch (x) { setErr(x.message); }
   };
   if (s && !share) return html`<${Dialog} title="Review link ready" onClose=${onClose}><p>Anyone with this link can open “${s.title}”${s.has_password ? ' using the password you set' : ''}.</p>
-    <div class="copy"><input readonly aria-label="Review link" value=${s.url} onFocus=${(e) => e.target.select()} /><button class="btn primary" onClick=${() => copy(s.url)}>Copy link</button></div><//>`;
+    <div class="copy"><input readonly aria-label="Review link" value=${s.url} onFocus=${(e) => e.target.select()} /><button class="btn primary" onClick=${() => copy(s.url)}>Copy link</button></div>
+    <div class="send"><a class="btn" href=${`https://wa.me/?text=${encodeURIComponent(`${s.title}\n${s.url}`)}`} target="_blank" rel="noopener">Send on WhatsApp</a>${navigator.share && html`<button class="btn" onClick=${() => navigator.share({ title: s.title, url: s.url }).catch(() => {})}>More ways to send</button>`}</div>
+    ${s.has_password && html`<p class="muted">Send the password in a separate message.</p>`}<//>`;
   return html`<${Dialog} title=${share ? 'Edit review link' : 'Share for review'} onClose=${onClose}><form onSubmit=${save}>
     <fieldset><legend>Clients can</legend>${tick('allow_comments', 'Leave comments')}${tick('allow_approve', 'Approve or request changes')}${tick('allow_download', 'Download original files')}</fieldset>
     <fieldset><legend>Protection</legend>${tick('usePw', 'Require a password')}
@@ -198,7 +200,7 @@ function Asset({ id, setDialog, close, me }) {
     const f = a.crumbs.at(-1), href = f ? `/p/${a.project.id}/f/${f.id}` : `/p/${a.project.id}`;
     if (back.href !== href) queueMicrotask(() => setBack({ href, label: f?.name ?? a.project.name }));
     return html`<${Menu} label="Status" cls="btn small" items=${Object.entries(STATUS).map(([k, label]) => ({ label, on: a.status === k, run: () => patch(`/assets/${a.id}`, { status: k }).then(refresh, fail) }))}><${Status} s=${a.status} /><//>
-      ${!hosted && html`<button class="btn small primary" onClick=${() => setDialog(html`<${ShareDialog} target=${{ project_id: a.project.id, asset_id: a.id }} onClose=${close} />`)}><${Icon} i="link" size="17" />Share</button>`}
+      ${shares && html`<button class="btn small primary" onClick=${() => setDialog(html`<${ShareDialog} target=${{ project_id: a.project.id, asset_id: a.id }} onClose=${close} />`)}><${Icon} i="link" size="17" />Share</button>`}
       <${Menu} label="More" items=${[{ label: 'Upload new version', run: () => pick.current.click() },
         { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename" label="Name" value=${a.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/assets/${a.id}`, { name }).then(refresh)} />`) },
         { label: 'File details', run: () => setDialog(html`<${Dialog} title="File details" onClose=${close}><dl>${[['Original name', v.filename], ['Size', bytes(v.size)], v.width && ['Picture', `${v.width} × ${v.height}`], v.fps && ['Frame rate', `${v.fps} fps`], ['Uploaded', new Date(v.created_at).toLocaleString()], v.source_size && ['Saved as', `A smaller review copy. The original was ${bytes(v.source_size)} and stays on your computer.`], !hosted && v.kind === 'video' && ['Browser copy', v.proxy ? '1080p, made automatically' : 'Not needed or not ready']].filter(Boolean).map(([k, x]) => html`<dt>${k}</dt><dd>${x}</dd>`)}</dl><//>`) },

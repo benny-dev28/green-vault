@@ -17,6 +17,8 @@ export function Viewer({ id, base, perms, hrefFor, back, owner }) {
 function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pending }) {
   const c = useLoad(() => api(`${base}/versions/${v.id}/comments`), []);
   const comments = c.data?.comments || [];
+  // Now and then, check whether a newer version has replaced the one on screen.
+  useEffect(() => { if (owner) return; const t = setInterval(() => { if (!document.hidden) refresh(); }, 60_000); return () => clearInterval(t); }, []);
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) c.refresh(); }, 10_000); return () => clearInterval(t); }, []);
   const [time, setTime] = useState(0), [active, setActive] = useState(null), [drawing, setDrawing] = useState(false), [strokes, setStrokes] = useState([]);
   const media = useRef(), box = useRef(), input = useRef();
