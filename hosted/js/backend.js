@@ -223,7 +223,7 @@ const routes = [
   ['POST /assets/:/decision', ([id], b) => decide(file(id), b.status)],
   ['GET /versions/:/comments', async ([id]) => {
     const list = notes(id).sort((a, b) => a.created_at - b.created_at), name = await people(list.map((c) => c.by ?? uid));
-    return { comments: list.map((c) => { const mine = c.internal || (!!uid && c.by === uid); return { ...c, author: c.author || name(c.by ?? uid), emailed: !!c.email, email: undefined, is_owner: mine, mine, drawing: c.drawing ? JSON.parse(c.drawing) : null }; }) };
+    return { comments: list.map((c) => { const mine = c.internal || (!!uid && c.by === uid); return { ...c, author: c.author || name(c.by ?? uid), is_owner: mine, mine, drawing: c.drawing ? JSON.parse(c.drawing) : null }; }) };
   }],
   ['POST /versions/:/comments', async ([id], b) => {
     const body = String(b.body ?? '').trim();
