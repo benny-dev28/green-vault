@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Peek, usePeek, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
 import { addFiles, addTree, readDrop, uploadDone, UploadTray, Arriving, uploading, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -72,6 +72,17 @@ function useDrop(on, take) {
   }];
 }
 
+function ProjectCard({ p, me, setDialog, close, refresh }) {
+  const [over, hover] = usePeek();
+  return html`<article class="card" ...${hover}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} />
+      <div class="thumb">${p.cover && fileUrl('', 'thumb', { id: p.cover, thumb: p.cover }) ? html`<img src=${fileUrl('', 'thumb', { id: p.cover, thumb: p.cover })} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i="folder" size="34" /></span>`}${over && p.clip && html`<${Peek} v=${{ clip: p.clip }} />`}</div>
+      <div class="card-body"><h3 title=${p.name}>${p.name}</h3>${me.edit && html`<${Menu} label=${`Options for ${p.name}`} items=${[
+        { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename project" label="Project name" value=${p.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/projects/${p.id}`, { name })} />`) },
+        shares && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: p.id }} onClose=${close} />`) },
+        { label: 'Move to trash', danger: true, run: () => trash('project', p, refresh) }]} />`}
+        <p>${plural(p.files, 'file')}<span>${bytes(p.bytes)}</span></p></div></article>`;
+}
+
 function Home({ setDialog, close, me, newProject, upload }) {
   const { data, error, refresh } = useLoad(async () => ({ ...(await api('/projects')), recent: (await api('/recent')).assets }), []);
   const [over, zone] = useDrop(me.edit, upload), latest = useRef();
@@ -81,16 +92,10 @@ function Home({ setDialog, close, me, newProject, upload }) {
   if (!data) return html`<${Loading} error=${error} />`;
   const hour = new Date().getHours(), first = (me.name || '').split(' ')[0];
   const hello = `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${first && !['You', 'Owner', 'Someone'].includes(first) ? `, ${first}` : ''}`;
-  return html`<main class="page home" ...${zone}><div class="page-head"><h1>${hello}</h1></div>
+  return html`<main class="page home" ...${zone}><div class="hero"><h1>${hello}</h1>${data.projects.length > 0 && html`<p>${[plural(data.projects.length, 'project'), plural(data.projects.reduce((n, p) => n + p.files, 0), 'file'), me.unseen > 0 && `${me.unseen} new from clients`].filter(Boolean).join(' · ')}</p>`}</div>
     ${!data.projects.length ? !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2><p>Projects will show up here once they're added.</p></div>` : html`<div class="blank drop"><${Logo} size="52" /><h2>Drop your first video here</h2><p>Or start with an empty project. A project holds the footage, cuts and files for one job.</p><button class="btn primary" onClick=${newProject}>New project</button></div>`
     : html`${data.recent.length > 0 && html`<section><div class="sub"><h2>Recent files</h2></div><div class="grid recent">${data.recent.slice(0, 5).map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" note=${a.project} />`)}</div></section>`}
-      <section><div class="sub"><h2>Projects</h2>${me.edit && html`<button class="btn small" onClick=${newProject}><${Icon} i="plus" size="17" />New project</button>`}</div><div class="grid projects">${data.projects.map((p) => html`<article class="card" key=${p.id}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} />
-      <div class="thumb">${p.cover && fileUrl('', 'thumb', { id: p.cover, thumb: p.cover }) ? html`<img src=${fileUrl('', 'thumb', { id: p.cover, thumb: p.cover })} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i="folder" size="34" /></span>`}</div>
-      <div class="card-body"><h3 title=${p.name}>${p.name}</h3>${me.edit && html`<${Menu} label=${`Options for ${p.name}`} items=${[
-        { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename project" label="Project name" value=${p.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/projects/${p.id}`, { name })} />`) },
-        shares && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: p.id }} onClose=${close} />`) },
-        { label: 'Move to trash', danger: true, run: () => trash('project', p, refresh) }]} />`}
-        <p>${plural(p.files, 'file')}<span>${bytes(p.bytes)}</span></p></div></article>`)}</div></section>`}
+      <section><div class="sub"><h2>Projects</h2>${me.edit && html`<button class="btn small" onClick=${newProject}><${Icon} i="plus" size="17" />New project</button>`}</div><div class="grid projects">${data.projects.map((p) => html`<${ProjectCard} key=${p.id} ...${{ p, me, setDialog, close, refresh }} />`)}</div></section>`}
     ${over && html`<div class="overlay">Drop to upload</div>`}</main>`;
 }
 

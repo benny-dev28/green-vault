@@ -1,7 +1,7 @@
 // How the interface reaches its data without a server of its own. It answers the same calls as the
 // server version, using the database (db) and file storage (assets) that platform.js provides:
 // claude.ai's in hosted/js/platform.js, or Supabase's in cloud/js/platform.js.
-import { prepare, Refused } from './media.js';
+import { prepare, preview, lighter, sizeUp, Refused } from './media.js';
 import { use, blobUrl, saveBlob, limits, signedOut, account, claudeTags, shares, askReview, google } from './platform.js';
 
 export { account, claudeTags, shares, google };
@@ -54,6 +54,7 @@ const connect = async () => {
   });
   await Promise.all([...NAMES.map((n) => listen(n, db.collection(n).limit(1000))), ...(uid ? [listen('mine', db.collection(`data/users/${uid}`).limit(1000))] : [])]);
   measure();
+  setTimeout(sweep, 20_000);
 };
 // A failed start is tried again on the next call, such as after logging in.
 const start = () => (ready ??= connect().catch((e) => { ready = null; throw e; }));
@@ -93,7 +94,8 @@ const card = (f) => ({
 const withProject = (f) => ({ ...card(f), project: mem.projects.get(f.project_id).name });
 const crumbs = (id) => chain(id).reverse().map(({ id: i, name }) => ({ id: i, name }));
 const inside = (projectId, folderId) => all('files', (f) => f.project_id === projectId && (f.folder_id ?? null) === folderId && !f.deleted_at).sort(byName);
-const size = (f) => f.versions.reduce((s, v) => s + v.size + (v.thumb_size || 0), 0);
+const blobOf = (v) => v.blob ?? v.id; // the full-quality file, once it has replaced the quick copy
+const size = (f) => f.versions.reduce((s, v) => s + v.size + (v.thumb_size || 0) + (v.clip_size || 0) + (v.quick_size || 0), 0);
 
 async function people(ids) {
   const ps = await user?.profiles?.([...new Set(ids.filter(Boolean))]).catch(() => null);
@@ -112,7 +114,7 @@ async function purge(type, id) {
   if (type === 'folder') files.push(...all('files', (f) => folders.includes(f.folder_id)));
   for (const f of files) {
     for (const v of f.versions) {
-      for (const blob of [v.id, v.thumb]) if (blob) { try { await assets.delete(blob); } catch (e) { throw explain(e); } }
+      for (const blob of [v.id, v.blob, v.thumb, v.clip]) if (blob) { try { await assets.delete(blob); } catch (e) { throw explain(e); } }
       for (const c of all('comments', (x) => x.version_id === v.id)) await drop('comments', c.id);
       for (const c of all('mine', (x) => x.version_id === v.id)) await drop('mine', c.id);
     }
@@ -179,7 +181,7 @@ const routes = [
   }],
   ['GET /projects', () => ({ projects: all('projects', (p) => !p.deleted_at).sort((a, b) => b.created_at - a.created_at).map((p) => {
     const fs = all('files', (f) => f.project_id === p.id && alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at);
-    return { id: p.id, name: p.name, created_at: p.created_at, files: fs.length, bytes: fs.reduce((s, f) => s + size(f), 0), cover: fs.map((f) => latest(f).thumb).find(Boolean) ?? null };
+    return { id: p.id, name: p.name, created_at: p.created_at, files: fs.length, bytes: fs.reduce((s, f) => s + size(f), 0), ...((v) => ({ cover: v?.thumb ?? null, clip: v?.clip ?? null }))(fs.map(latest).find((v) => v.thumb)) };
   }) })],
   ['POST /projects', (_, b) => { editor(); return save('projects', { id: newId(), name: title(b.name, 'The project name'), created_at: Date.now(), deleted_at: null }); }],
   ['PATCH /projects/:', ([id], b) => { editor(); project(id); return patch('projects', id, { name: title(b.name, 'The project name') }); }],
@@ -298,49 +300,116 @@ export async function api(url, { method = 'GET', body = {} } = {}) {
 }
 
 // ---- files
-export const fileUrl = (_base, kind, v) => blobUrl(kind === 'thumb' ? v.thumb : v.id);
+export const fileUrl = (_base, kind, v) => blobUrl(kind === 'media' ? blobOf(v) : v[kind]);
 export async function download(base, v) {
   if (base && askReview) { location.assign((await askReview(`${base}/download/${v.id}`, 'GET')).url); return; }
   const ext = v.saved_ext, filename = ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + ext : v.filename;
-  await saveBlob(v.id, filename);
+  await saveBlob(blobOf(v), filename);
 }
+
+// Uploading a video happens in two steps when it is big: a light copy goes up first, so it can be
+// watched and shared within seconds, then the full-quality file takes its place.
+const QUICK = { short: 540, bitrate: 850_000, sound: true }, WORTH_IT = 9e6;
 
 export async function sendFile(item, changed) {
   await start();
   editor();
   if (!assets) throw oops("Uploads aren't available in this view.");
-  const stage = (text, part = 0) => { if (item.state !== 'uploading') throw oops('Cancelled'); item.stage = text; item.done = item.size * part; changed(); };
-  const put = async (blob, type, progress) => {
+  const stops = (item.stops = new Set());
+  const alive = () => { if (item.state !== 'uploading') throw oops('Cancelled'); };
+  // What the converter sees of this upload: whether it is still wanted, and how to be stopped.
+  const handle = { get state() { return item.state; }, set stop(f) { stops.add(f); }, show: (t) => { item.preview ??= URL.createObjectURL(t); changed(); } };
+  // text: what is happening. part: 0 to 1 of the whole job. left: what still has to be sent or made.
+  const stage = (text, part, left) => { alive(); item.stage = text; item.done = item.size * part; item.left = left; changed(); };
+  const put = async (blob, type, onPart) => {
+    const before = item.wire ?? 0;
     for (let tries = 0; ; tries++) {
-      try { return await assets.upload(blob, { type, ...(account && { progress, started: (stop) => { item.stop = stop; } }) }); } catch (e) {
-        if (e.code !== 'store_unavailable' || tries) throw explain(e);
-        await new Promise((r) => setTimeout(r, 1500));
+      try {
+        return await assets.upload(blob, { type, ...(account && { progress: (p) => { item.wire = before + p * blob.size; if (item.state === 'uploading') onPart?.(p); }, started: (stop) => { stops.add(stop); } }) });
+      } catch (e) {
+        alive();
+        if (e.code !== 'store_unavailable' || tries >= 3) throw explain(e);
+        await new Promise((r) => setTimeout(r, 1500 * (tries + 1)));
       }
     }
   };
-  item.show = (t) => { item.preview ??= URL.createObjectURL(t); changed(); };
-  let made;
-  try { made = await prepare(item.file, stage, item, limits); } catch (e) { if (e instanceof Refused) e.final = true; throw e; }
-  if (made.thumb) item.show(made.thumb);
-  const from = made.copy ? 0.7 : 0;
-  stage('Uploading', from);
-  // The picture goes up alongside the file. It is worth having, but not worth failing for.
-  const small = made.thumb ? assets.upload(made.thumb, { type: 'image/jpeg' }).catch(() => null) : Promise.resolve(null);
-  const main = await put(made.blob, made.type, (p) => { if (item.state === 'uploading') stage(`Uploading, ${Math.round(p * 100)}%`, from + (1 - from) * p); });
-  const thumb = await small;
-  const undo = () => [main, thumb].forEach((x) => x && assets.delete(x.id).catch(() => {}));
-  if (item.state !== 'uploading') { undo(); throw oops('Cancelled'); }
-  const { where, file: src } = item, now = Date.now();
-  const old = where.asset_id && mem.files.get(where.asset_id);
-  const v = {
-    id: main.id, n: (old ? latest(old).n : 0) + 1, filename: src.name, size: main.sizeBytes, kind: made.kind, thumb: thumb?.id ?? null, thumb_size: thumb?.sizeBytes ?? 0,
-    duration: made.duration ?? null, width: made.width ?? null, height: made.height ?? null, fps: made.fps ?? null, playable: !['file', 'pdf'].includes(made.kind) && !made.blind,
-    source_size: made.copy ? src.size : null, saved_ext: made.ext ?? null, silent: !!made.silent, created_at: now,
+  const extra = (blob, type) => (blob ? assets.upload(blob, { type }).catch(() => null) : Promise.resolve(null)); // nice to have, never worth failing for
+  const { where, file: src } = item;
+  const wipe = (...list) => list.forEach((x) => x && assets.delete(x.id).catch(() => {}));
+
+  const record = async (made, main, thumb, clip, more) => {
+    const now = Date.now(), old = where.asset_id && mem.files.get(where.asset_id);
+    const v = {
+      id: main.id, n: (old ? latest(old).n : 0) + 1, filename: src.name, size: main.sizeBytes, kind: made.kind, thumb: thumb?.id ?? null, thumb_size: thumb?.sizeBytes ?? 0, clip: clip?.id ?? null, clip_size: clip?.sizeBytes ?? 0,
+      duration: made.duration ?? null, width: made.width ?? null, height: made.height ?? null, fps: made.fps ?? null, playable: !['file', 'pdf'].includes(made.kind) && !made.blind,
+      source_size: made.copy ? src.size : null, saved_ext: made.ext ?? null, silent: !!made.silent, created_at: now, ...more,
+    };
+    let id = old?.id;
+    try {
+      if (old) await patch('files', old.id, { versions: [...old.versions, v], updated_at: now });
+      else { id = newId(); await save('files', { id, project_id: where.project_id, folder_id: place(where.project_id, where.folder_id), name: src.name, versions: [v], created_at: now, updated_at: now, deleted_at: null }); }
+    } catch (e) { wipe(main, thumb, clip); throw e; }
+    return { file: id, version: v.id };
   };
+
+  // Step one, for big videos only.
+  if (limits.quick && !item.saved) {
+    stage('Reading the file', 0);
+    const about = await sizeUp(src, limits).catch(() => null);
+    if (about && about.full > WORTH_IT && about.duration > 4) {
+      const light = (QUICK.bitrate + 100_000) * about.duration / 8, t0 = Date.now();
+      const quick = await lighter(src, { ...QUICK, item: handle, onProgress: (p) => { if (item.state === 'uploading') stage('Preparing', 0.08 * p, { making: p, since: t0, bytes: light }); } });
+      alive();
+      if (quick && quick.blob.size < about.full * 0.6) {
+        if (quick.thumb) handle.show(quick.thumb);
+        const clip = preview(quick.blob, quick.duration)?.then((c) => extra(c?.blob, c?.type), () => null) ?? null;
+        const small = extra(quick.thumb, 'image/jpeg');
+        const main = await put(quick.blob, quick.type, (p) => stage('Uploading', 0.08 + 0.17 * p, { bytes: quick.blob.size * (1 - p) }));
+        const [thumb, moving] = await Promise.all([small, clip]);
+        if (item.state !== 'uploading') { wipe(main, thumb, moving); throw oops('Cancelled'); }
+        item.saved = await record({ ...quick, copy: true }, main, thumb, moving, { draft: true, quick_size: 0 });
+        item.quickBytes = main.sizeBytes; item.ready = true; changed(); dispatchEvent(new Event('uploads'));
+      }
+    }
+  }
+
+  // Step two: the file itself.
+  const base = item.saved ? 0.25 : 0, t1 = Date.now();
+  let made;
   try {
-    if (old) await patch('files', old.id, { versions: [...old.versions, v], updated_at: now });
-    else await save('files', { id: newId(), project_id: where.project_id, folder_id: place(where.project_id, where.folder_id), name: src.name, versions: [v], created_at: now, updated_at: now, deleted_at: null });
-  } catch (e) { undo(); throw e; }
+    made = await prepare(src, (text, part = 0) => stage(text.replace(/, \d+%$/, ''), base + (1 - base) * part * 0.5, part ? { making: part / 0.7, since: t1, bytes: src.size * 0.4 } : null), handle, limits);
+  } catch (e) { if (e instanceof Refused) e.final = true; throw e; }
+  if (made.thumb) handle.show(made.thumb);
+  const from = base + (1 - base) * (made.copy ? 0.35 : 0);
+  const small = item.saved ? null : extra(made.thumb, 'image/jpeg');
+  const clip = !item.saved && limits.quick && made.kind === 'video' && !made.blind ? preview(made.blob, made.duration)?.then((c) => extra(c?.blob, c?.type), () => null) : null;
+  stage('Uploading', from, { bytes: made.blob.size });
+  const main = await put(made.blob, made.type, (p) => stage('Uploading', from + (1 - from) * p, { bytes: made.blob.size * (1 - p) }));
+  if (item.saved) {
+    // Swap it in. The quick copy stays for a few hours, for anyone in the middle of watching it.
+    const f = mem.files.get(item.saved.file);
+    if (!f) { wipe(main); return; }
+    await patch('files', f.id, { versions: f.versions.map((v) => (v.id !== item.saved.version ? v : {
+      ...v, blob: main.id, size: main.sizeBytes, saved_ext: made.ext ?? null, source_size: made.copy ? src.size : null, silent: !!made.silent, draft: false, quick_size: item.quickBytes ?? 0, swapped: Date.now(),
+    })) });
+  } else {
+    const [thumb, moving] = await Promise.all([small, clip]);
+    if (item.state !== 'uploading') { wipe(main, thumb, moving); throw oops('Cancelled'); }
+    await record(made, main, thumb, moving);
+  }
   measure();
 }
-export const cancelFile = (item) => { item.stop?.(); };
+export const cancelFile = (item) => { item.stops?.forEach((f) => { try { f(); } catch { /* already finished */ } }); };
+
+// Clears away quick copies that were replaced a while ago.
+async function sweep() {
+  if (!can.edit || !assets) return;
+  for (const f of [...mem.files.values()]) {
+    const old = f.versions.filter((v) => v.blob && v.quick_size && Date.now() - v.swapped > 4 * 3600_000);
+    if (!old.length) continue;
+    try {
+      for (const v of old) await assets.delete(v.id);
+      await patch('files', f.id, { versions: need('files', f.id).versions.map((v) => (old.some((o) => o.id === v.id) ? { ...v, quick_size: 0 } : v)) });
+    } catch { return; } // next time
+  }
+}

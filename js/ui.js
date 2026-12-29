@@ -34,6 +34,13 @@ export function ago(t) {
   if (s < 604800) return `${Math.floor(s / 86400)} d ago`;
   return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
+export function left(s) {
+  if (!(s >= 0) || s > 86400) return '';
+  if (s < 5) return 'a few seconds left';
+  if (s < 60) return `${Math.ceil(s / 5) * 5} sec left`;
+  if (s < 3600) return `${Math.ceil(s / 60)} min left`;
+  return `${Math.floor(s / 3600)} hr ${Math.round((s % 3600) / 60)} min left`;
+}
 const two = (n) => String(n).padStart(2, '0');
 export function clock(t) {
   t = Math.max(0, Math.floor(t || 0));
@@ -157,14 +164,35 @@ export function useLoad(fn, deps) {
 }
 export const Loading = ({ error }) => html`<div class="state">${error ? html`<p>${error.message}</p>` : html`<span class="spin" aria-label="Loading"></span>`}</div>`;
 
+// Plays three seconds of a video on its card while the mouse is over it.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+export function usePeek() {
+  const [on, set] = useState(false), wait = useRef(0);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  return [on, {
+    onPointerEnter: (e) => { if (e.pointerType === 'mouse' && !calm.matches) wait.current = setTimeout(() => set(true), 140); },
+    onPointerLeave: () => { clearTimeout(wait.current); set(false); },
+  }];
+}
+export function Peek({ v, base = '' }) {
+  const [ready, setReady] = useState(false), src = v.clip ? fileUrl(base, 'clip', v) : fileUrl(base, 'media', v);
+  // Older videos have no short preview of their own, so three seconds of the video itself are used.
+  const from = v.clip ? 0 : Math.max(0, Math.min((v.duration || 0) * 0.25, (v.duration || 0) - 3));
+  if (!src) return null;
+  return html`<video class="peek ${ready ? 'on' : ''}" src=${src} muted loop=${!!v.clip} autoplay playsinline disablepictureinpicture tabindex="-1" aria-hidden="true"
+    ref=${(el) => { if (el) el.muted = true; }} onLoadedMetadata=${(e) => { if (from) e.target.currentTime = from; }} onPlaying=${() => setReady(true)}
+    onTimeUpdate=${(e) => { if (!v.clip && e.target.currentTime > from + 3) e.target.currentTime = from; }} />${ready && html`<i class="peek-bar"></i>`}`;
+}
+
 export function AssetCard({ a, base, href, menu, drag, note }) {
-  const v = a.version;
-  return html`<article class="card asset" ...${drag}>
+  const v = a.version, [over, hover] = usePeek();
+  return html`<article class="card asset" ...${drag} ...${hover}>
     <${Link} href=${href} class="card-link" aria-label=${a.name} />
     <div class="thumb">${v.thumb && fileUrl(base, 'thumb', v) ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />`
       : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size="34" /></span>`}
+      ${over && v.kind === 'video' && v.playable && html`<${Peek} v=${v} base=${base} />`}
       ${v.duration ? html`<span class="dur">${clock(v.duration)}</span>` : ''}
-      ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}</div>
+      ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}${v.draft && html`<span class="draft" title="Ready to watch and share. The full-quality file replaces this copy when its upload finishes.">Quick copy</span>`}</div>
     <div class="card-body"><h3 title=${a.name}>${a.name}</h3>${menu}
       <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
   </article>`;

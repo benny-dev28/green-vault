@@ -3,7 +3,7 @@
 import { SUPABASE_URL, SUPABASE_KEY, GOOGLE_CLIENT_ID } from '../config.js';
 
 export const claudeTags = false;
-export const limits = { file: 50 * 1024 ** 2, target: 44e6, any: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
+export const limits = { file: 50 * 1024 ** 2, target: 44e6, any: true, quick: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
 export const signedOut = 'Please log in.';
 const QUOTA = 1e9, DAY = 2 * 86_400;
 let used = 0;
@@ -146,7 +146,7 @@ const db = {
 const links = new Map(), path = (id) => `${uid}/${id}`;
 async function sign(soon) {
   await fresh.ready.catch(() => {});
-  const want = [...store.files.values()].flatMap((f) => f.versions.flatMap((v) => [v.id, v.thumb])).filter((id) => id && (!links.has(id) || (soon && links.get(id).until < Date.now() + 6 * 3600_000)));
+  const want = [...store.files.values()].flatMap((f) => f.versions.flatMap((v) => [v.blob ?? v.id, v.thumb, v.clip])).filter((id) => id && (!links.has(id) || (soon && links.get(id).until < Date.now() + 6 * 3600_000)));
   const parts = []; for (let i = 0; i < want.length; i += 100) parts.push(signSome(want.slice(i, i + 100)));
   await Promise.all(parts);
   if (want.length) remember();
@@ -216,9 +216,10 @@ export async function askReview(url, method, body) {
   if (b.grant) { grants.set(token, b.grant); keep(pass, b.grant); }
   // A video keeps the address it started with for two hours, so it isn't reloaded while someone watches.
   const until = Date.now() + 2 * 3600_000, add = (id, u) => { if (id && u && !(links.get(id)?.until > Date.now())) links.set(id, { url: SUPABASE_URL + u, until }); };
-  for (const a of [...(b.assets || []), ...(b.version ? [b] : [])]) { add(a.version.id, a.version.url); add(a.version.thumb, a.version.thumb_url); }
+  const seen = (v) => { add(v.blob ?? v.id, v.url); add(v.thumb, v.thumb_url); add(v.clip, v.clip_url); };
+  for (const a of [...(b.assets || []), ...(b.version ? [b] : [])]) seen(a.version);
   for (const [p, x] of Object.entries(b.ahead || {})) {
-    for (const a of [...(x.assets || []), ...(x.version ? [x] : [])]) { add(a.version.id, a.version.url); add(a.version.thumb, a.version.thumb_url); }
+    for (const a of [...(x.assets || []), ...(x.version ? [x] : [])]) seen(a.version);
     ahead.set(`/s/${token}${p}`, x); setTimeout(() => ahead.delete(`/s/${token}${p}`), 8000);
   }
   if (rest.startsWith('/download/')) b.url = SUPABASE_URL + b.url;

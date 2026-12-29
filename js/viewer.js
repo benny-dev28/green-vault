@@ -69,6 +69,7 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
     <div class="stage" ref=${box}>
       <${Screen} ...${{ v, base, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }} />
       ${timed && v.playable && html`<${Controls} ...${{ v, media, time, setTime, seek, toggle, full, comments, active, pick }} />`}
+      ${v.draft && html`<p class="note">This is a quick copy. The full-quality video takes its place as soon as it has uploaded.</p>`}
       ${v.silent && html`<p class="note">The sound in this file is in a format browsers can't play, so it is silent here.</p>`}
       ${pending && v.playable && v.kind === 'video' && html`<p class="note">Still processing this file. You can watch the original meanwhile.</p>`}
     </div>
@@ -106,7 +107,10 @@ function Screen({ v, base, media, shown, drawing, setStrokes, strokes, toggle, p
     onPointerDown: (e) => { e.preventDefault(); canvas.current.setPointerCapture(e.pointerId); setStrokes([...strokes, [pt(e)]]); },
     onPointerMove: (e) => { if (e.buttons && canvas.current.hasPointerCapture(e.pointerId)) { const p = pt(e); setStrokes((s) => [...s.slice(0, -1), [...s[s.length - 1], p]]); } },
   } : { onClick: v.kind === 'video' ? toggle : undefined };
-  const src = fileUrl(base, 'media', v);
+  const src = fileUrl(base, 'media', v), place = useRef(null), shownSrc = useRef(src);
+  // When the full-quality file replaces the quick copy, carry on from the same moment.
+  if (src && shownSrc.current && src !== shownSrc.current && media.current?.currentTime) place.current = { t: media.current.currentTime, play: !media.current.paused };
+  shownSrc.current = src;
   // Signed links run out after a few hours; ask for a new one once and carry on from the same spot.
   const onError = (e) => {
     if (tried.current || !e.target.currentTime) return setBroken(true);
@@ -122,7 +126,7 @@ function Screen({ v, base, media, shown, drawing, setStrokes, strokes, toggle, p
     : v.kind === 'audio' ? html`<div class="state"><${Icon} i="audio" size="64" /></div><audio ref=${media} src=${src} preload="metadata" onError=${onError}></audio>`
     : size && html`<div class="frame" style=${{ width: size.w + 'px', height: size.h + 'px' }}>
         ${v.kind === 'video' ? html`<video ref=${media} src=${src} loop=${!!prefs().loop} playsinline preload="auto" poster=${v.thumb && fileUrl(base, 'thumb', v) || undefined} onError=${onError}
-            onLoadedMetadata=${(e) => { if (e.target.videoWidth) setNatural(e.target.videoWidth / e.target.videoHeight); setTime(e.target.currentTime); }}></video>`
+            onLoadedMetadata=${(e) => { const p = place.current; if (p) { place.current = null; e.target.currentTime = p.t; if (p.play) e.target.play().catch(() => {}); } if (e.target.videoWidth) setNatural(e.target.videoWidth / e.target.videoHeight); setTime(e.target.currentTime); }}></video>`
           : html`<img src=${src} alt=${v.filename} onError=${() => setBroken(true)} onLoad=${(e) => setNatural(e.target.naturalWidth / e.target.naturalHeight)} />`}
         ${visual && html`<canvas ref=${canvas} class=${drawing ? 'pen' : ''} ...${pen}></canvas>`}
       </div>`}
