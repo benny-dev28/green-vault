@@ -1,7 +1,7 @@
 // How the interface reaches its data when it runs on your own server.
 // hosted/js/backend.js is the other version of this file, for the page hosted on claude.ai.
 export const hosted = false;
-export const account = null, claudeTags = false; // used by the versions without a server
+export const account = null, claudeTags = false, shares = true; // used by the versions without a server
 export const LIMIT_NOTE = 'Any file type, up to 5 TB each. If your connection drops, uploads pick up where they stopped.';
 
 export async function api(path, { method = 'GET', body } = {}) {

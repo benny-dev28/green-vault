@@ -25,7 +25,7 @@ npm start
 **The quick way.** On a fresh Ubuntu server, run:
 
 ```bash
-git clone https://github.com/benny-dev28/green-vault && cd green-vault && sudo bash deploy/install.sh
+git clone https://github.com/greenvault27/greenvault27.github.io green-vault && cd green-vault && sudo bash deploy/install.sh
 ```
 
 It sets up https, makes a password, and prints the address. Files are kept on the server's own disk. Allow ports 80 and 443 in your provider's network settings. To update later, run `git pull && sudo bash deploy/install.sh` in the same folder; your files and settings are kept.
@@ -37,7 +37,7 @@ Choose your own password first (12 or more letters, numbers, dots, dashes or und
 ```bash
 #!/bin/bash
 export ADMIN_PASSWORD='change-this-password' OWNER_NAME='Your name'
-git clone https://github.com/benny-dev28/green-vault /opt/green-vault && bash /opt/green-vault/deploy/install.sh
+git clone https://github.com/greenvault27/greenvault27.github.io /opt/green-vault && bash /opt/green-vault/deploy/install.sh
 ```
 
 The address is `https://` followed by the server's public IP with dashes, then `.sslip.io`: for 203.0.113.7 it is `https://203-0-113-7.sslip.io`.
@@ -92,12 +92,15 @@ npm run build:hosted
 
 **The website version** is plain files, so any static host works, such as GitHub Pages. To set it up:
 
-1. Create a Supabase project, run the file in `supabase/migrations/`, and deploy `supabase/functions/signup` with JWT checking off (it runs before anyone is signed in).
+1. Create a Supabase project, run the files in `supabase/migrations/` in order, and deploy the functions in `supabase/functions/` with JWT checking off (`signup` runs before anyone is signed in, and `review` answers clients who have no account and does its own checks).
 2. Put the project's URL and publishable key in `cloud/config.js`. Both are meant to be public.
 3. In Supabase, set Authentication → URL Configuration → Site URL to the website's address, so password reset links work.
 4. Publish `dist-cloud/` to any static host. For GitHub Pages, run `bash scripts/publish-site.sh`, then choose the `gh-pages` branch in the repository's Settings → Pages.
 
 It is a personal vault: the first person to sign up owns it, and sign-up then closes. Everything is protected by row level security.
+Clients open review links without an account. They never reach the database: `supabase/functions/review` checks each request against the link.
+Turning downloads off hides the button, but anyone who can watch a video can still save the stream.
+
 On Supabase's free plan each file can be up to 50 MB and the vault about 1 GB.
 
 ## Tests

@@ -1,0 +1,209 @@
+// Answers for people who open a review link. They have no account, so every request is checked here:
+// is the link still on, is the password right, and is the thing asked for inside what was shared?
+// deno-lint-ignore-file no-explicit-any
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const URL_ = Deno.env.get('SUPABASE_URL')!;
+const SECRET = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default;
+const HOURS = 3; // how long a link to a video keeps working after the page was loaded
+
+class Stop extends Error { constructor(public status: number, message: string) { super(message); } }
+const gone = () => new Stop(404, 'This is no longer part of the review. Refresh the page.');
+const say = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+
+async function call(path: string, init: RequestInit = {}) {
+  const r = await fetch(URL_ + path, { ...init, headers: { apikey: SECRET, Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json', ...(init.headers || {}) } });
+  if (!r.ok) throw new Error(`${path.split('?')[0]} answered ${r.status}`);
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+const rpc = (name: string, args: unknown) => call(`/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(args) });
+const row = (r: any) => ({ ...r.data, id: r.id });
+async function list(owner: string, kind: string, filter = '') {
+  const out: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const page = await call(`/rest/v1/items?select=id,data&owner=eq.${owner}&kind=eq.${kind}${filter}&order=id&limit=1000&offset=${from}`);
+    out.push(...page.map(row));
+    if (page.length < 1000) return out;
+  }
+}
+const one = async (owner: string, kind: string, id: string) => (/^[\w-]{1,64}$/.test(id) ? (await list(owner, kind, `&id=eq.${id}`))[0] : undefined);
+const save = (owner: string, kind: string, id: string, data: unknown) => call('/rest/v1/items?on_conflict=owner,kind,id', {
+  method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ owner, kind, id, data, updated_at: new Date().toISOString() }),
+});
+
+const enc = new TextEncoder();
+const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (n) => n.toString(16).padStart(2, '0')).join('');
+const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+async function sign(s: string) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', k, enc.encode(s)));
+}
+const same = async (a: string, b: string) => (await sha(a)) === (await sha(b)); // comparing hashes gives nothing away through timing
+async function passwordOk(pw: string, stored: string) {
+  const [salt, rounds, want] = stored.split(':');
+  const k = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const got = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: Uint8Array.from(salt.match(/../g)!, (h) => parseInt(h, 16)), iterations: Number(rounds) }, k, 256);
+  return same(hex(got), want);
+}
+const words = (v: unknown, label: string, max: number) => {
+  const s = String(v ?? '').trim();
+  if (!s) throw new Stop(400, `${label} can't be empty.`);
+  if (s.length > max) throw new Stop(400, `${label} is too long (${max} characters at most).`);
+  return s;
+};
+function drawing(d: unknown) {
+  if (!Array.isArray(d) || !d.length) return null;
+  const n = (x: unknown) => Math.round(Math.min(1, Math.max(0, Number(x) || 0)) * 1e4) / 1e4;
+  const json = JSON.stringify(d.slice(0, 100).map((s) => (Array.isArray(s) ? s.slice(0, 2000).map((p) => [n(p?.[0]), n(p?.[1])]) : [])).filter((s) => s.length));
+  if (json.length > 150_000) throw new Stop(400, 'That drawing is too detailed to save. Try fewer strokes.');
+  return json === '[]' ? null : json;
+}
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => 'abcdefghijkmnpqrstuvwxyz23456789'[n % 32]).join('');
+const byName = (a: any, b: any) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+
+async function answer(req: any, ip: string) {
+  const token = String(req.token || ''), method = String(req.method || 'GET'), [path, query] = String(req.path || '/').split('?'), body = req.body || {};
+  if (!/^[a-z0-9]{20,40}$/.test(token)) throw new Stop(404, 'This review link is not complete. Copy the whole link and try again.');
+  const found = (await call(`/rest/v1/items?select=owner,id,data&kind=eq.shares&data->>token=eq.${token}`))[0];
+  const off = new Stop(404, 'This review link has expired or been turned off. Ask the person who sent it for a new one.');
+  if (!found) throw off;
+  const owner = found.owner as string, share = row(found);
+  if (share.expires_at && share.expires_at < Date.now()) throw off;
+  const project = await one(owner, 'projects', share.project_id);
+  if (!project || project.deleted_at) throw off;
+
+  const grant = share.pw ? await sign(`${share.id}|${share.pw}`) : '';
+  if (method === 'POST' && path === '/unlock') {
+    if (!(await rpc('review_allow', { key: `pw:${share.id}:${ip}`, most: 10, seconds: 900 })) || !(await rpc('review_allow', { key: `pw:${share.id}`, most: 100, seconds: 900 }))) throw new Stop(429, 'Too many tries. Wait 15 minutes, then try again.');
+    if (share.pw && !(await passwordOk(String(body.password ?? '').slice(0, 200), share.pw))) throw new Stop(401, 'That password is not right.');
+    return { ok: true, grant };
+  }
+  if (share.pw && !(await same(String(req.grant || ''), grant))) {
+    if (method === 'GET' && path === '/') return { locked: true };
+    throw new Stop(401, 'This link needs a password.');
+  }
+
+  // What the link reaches: one file, one folder with everything in it, or the whole project.
+  const inProject = `&data->>project_id=eq.${project.id}`;
+  const [folderRows, fileRows] = await Promise.all([list(owner, 'folders', inProject), share.asset_id ? list(owner, 'files', `&id=eq.${share.asset_id}`) : list(owner, 'files', inProject)]);
+  const folders = new Map(folderRows.map((f) => [f.id, f]));
+  const chain = (id: any) => { const out: any[] = []; while (id && out.length < 60) { const f = folders.get(id); if (!f) break; out.push(f); id = f.parent_id; } return out; };
+  const reach = (up: any) => { const c = chain(up); return !c.some((f) => f.deleted_at) && (!up || c[0]?.id === up) && (!share.folder_id || c.some((f) => f.id === share.folder_id)); };
+  const files = new Map(fileRows.filter((f) => !f.deleted_at && f.project_id === project.id && (share.asset_id ? !chain(f.folder_id).some((x) => x.deleted_at) : reach(f.folder_id))).map((f) => [f.id, f]));
+  if (share.asset_id ? !files.size : share.folder_id && !reach(share.folder_id)) throw off;
+  const last = (f: any) => f.versions[f.versions.length - 1];
+  const file = (id: string) => files.get(id) ?? (() => { throw gone(); })();
+  const byVersion = (id: string) => [...files.values()].find((f) => last(f).id === id) ?? (() => { throw new Stop(404, 'A newer version of this has been uploaded. Refresh the page to see it.'); })();
+
+  const me = req.client && /^[a-z0-9]{20,64}$/.test(req.client) ? await sha(`${share.id}|${req.client}`) : null;
+  const inside = (folder: any) => [...files.values()].filter((f) => (f.folder_id ?? null) === folder).sort(byName);
+
+  async function cards(fs: any[]) {
+    if (!fs.length) return [];
+    const ids = fs.flatMap((f) => [last(f).id, last(f).thumb]).filter(Boolean), url = new Map<string, string>();
+    for (let i = 0; i < ids.length; i += 200) {
+      const part = ids.slice(i, i + 200);
+      const r = await call('/storage/v1/object/sign/vault', { method: 'POST', body: JSON.stringify({ expiresIn: HOURS * 3600, paths: part.map((x) => `${owner}/${x}`) }) });
+      r.forEach((x: any, n: number) => x.signedURL && url.set(part[n], `/storage/v1${x.signedURL}`));
+    }
+    const decisions = new Map((await list(owner, 'decisions')).map((d) => [d.id, d])), counts = new Map<string, number>();
+    const wanted = fs.map((f) => last(f).id);
+    for (let i = 0; i < wanted.length; i += 100) {
+      for (const c of await list(owner, 'comments', `&data->>version_id=in.(${wanted.slice(i, i + 100).join(',')})`)) if (!c.resolved && !c.parent_id) counts.set(c.version_id, (counts.get(c.version_id) ?? 0) + 1);
+    }
+    return fs.map((f) => {
+      const v = last(f), d = decisions.get(f.id);
+      return {
+        id: f.id, name: f.name, folder_id: f.folder_id, project_id: f.project_id, updated_at: f.updated_at, status: d && d.version === v.id ? d.status : 'review', comments: counts.get(v.id) ?? 0,
+        version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(v.id), thumb_url: v.thumb && url.get(v.thumb) },
+      };
+    });
+  }
+
+  let m: RegExpMatchArray | null;
+  if (method === 'GET' && path === '/') {
+    await rpc('review_visit', { share_owner: owner, share_id: share.id });
+    const who = await call(`/auth/v1/admin/users/${owner}`).catch(() => null);
+    return { title: share.title, from: who?.user_metadata?.name || 'The owner', asset_id: share.asset_id, root: share.folder_id, allow_download: share.allow_download, allow_comments: share.allow_comments, allow_approve: share.allow_approve };
+  }
+  if (method === 'GET' && path === '/contents') {
+    if (share.asset_id) return { crumbs: [], folders: [], assets: await cards([...files.values()]) };
+    const at = new URLSearchParams(query).get('folder') || share.folder_id || null;
+    if (at && (!folders.has(at) || !reach(at))) throw gone();
+    const up = chain(at).reverse(), crumbs = up.slice(share.folder_id ? up.findIndex((f) => f.id === share.folder_id) + 1 : 0);
+    return {
+      crumbs: crumbs.map((f) => ({ id: f.id, name: f.name })), assets: await cards(inside(at)),
+      folders: folderRows.filter((f) => (f.parent_id ?? null) === at && !f.deleted_at).sort(byName).map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id, items: inside(f.id).length + folderRows.filter((x) => x.parent_id === f.id && !x.deleted_at).length })),
+    };
+  }
+  if (method === 'GET' && (m = path.match(/^\/assets\/([\w-]+)$/))) {
+    const f = file(m[1]), [card] = await cards([f]);
+    return { ...card, versions: [card.version], siblings: share.asset_id ? [f.id] : inside(f.folder_id ?? null).map((x) => x.id) };
+  }
+  if (method === 'POST' && (m = path.match(/^\/assets\/([\w-]+)\/decision$/))) {
+    const f = file(m[1]), name = words(body.name, 'Your name', 60);
+    if (!share.allow_approve) throw new Stop(403, "This link doesn't allow approvals.");
+    if (!['approved', 'changes'].includes(body.status)) throw new Stop(400, 'Unknown decision.');
+    if (!(await rpc('review_allow', { key: `do:${share.id}`, most: 200, seconds: 3600 }))) throw new Stop(429, 'Too many changes at once. Try again later.');
+    const now = await one(owner, 'decisions', f.id);
+    if (!now || now.version !== last(f).id || now.status !== body.status) await save(owner, 'decisions', f.id, { status: body.status, version: last(f).id, by: null, author: name, at: Date.now() });
+    return { ok: true };
+  }
+  if (method === 'GET' && (m = path.match(/^\/download\/([\w-]+)$/))) {
+    if (!share.allow_download) throw new Stop(403, "This link doesn't allow downloads.");
+    const v = last(byVersion(m[1]));
+    const name = v.saved_ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + v.saved_ext : v.filename;
+    const r = await call(`/storage/v1/object/sign/vault/${owner}/${v.id}`, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) });
+    return { url: `/storage/v1${r.signedURL}&download=${encodeURIComponent(name)}` };
+  }
+  if ((m = path.match(/^\/versions\/([\w-]+)\/comments$/))) {
+    const v = last(byVersion(m[1])), all = await list(owner, 'comments', `&data->>version_id=eq.${v.id}`);
+    if (method === 'GET') {
+      const who = all.some((c) => c.by) ? await call(`/auth/v1/admin/users/${owner}`).catch(() => null) : null;
+      return { comments: all.sort((a, b) => a.created_at - b.created_at).map((c) => ({
+        id: c.id, parent_id: c.parent_id, author: c.by ? who?.user_metadata?.name || 'The owner' : c.author, is_owner: !!c.by, internal: false, body: c.body, t: c.t,
+        drawing: c.drawing ? JSON.parse(c.drawing) : null, resolved: !!c.resolved, created_at: c.created_at, mine: !!me && c.guest === me,
+      })) };
+    }
+    if (method === 'POST') {
+      if (!share.allow_comments) throw new Stop(403, "This link doesn't allow comments.");
+      if (!me) throw new Stop(400, 'Refresh the page and try again.');
+      const name = words(body.name, 'Your name', 60), text = words(body.body, 'The comment', 5000);
+      const parent = body.parent_id ? all.find((c) => c.id === body.parent_id && !c.parent_id) : null;
+      if (body.parent_id && !parent) throw new Stop(400, 'That comment is no longer there to reply to.');
+      if (!(await rpc('review_allow', { key: `say:${share.id}:${ip}`, most: 60, seconds: 300 })) || !(await rpc('review_allow', { key: `say:${share.id}`, most: 500, seconds: 3600 }))) throw new Stop(429, 'That is a lot of comments at once. Wait a few minutes.');
+      await save(owner, 'comments', newId(), {
+        version_id: v.id, parent_id: parent?.id ?? null, by: null, guest: me, share_id: share.id, author: name, body: text,
+        t: !parent && Number.isFinite(body.t) && body.t >= 0 ? body.t : null, drawing: parent ? null : drawing(body.drawing), resolved: false, created_at: Date.now(),
+      });
+      return { ok: true };
+    }
+  }
+  if (method === 'DELETE' && (m = path.match(/^\/comments\/([\w-]+)$/))) {
+    const c = await one(owner, 'comments', m[1]);
+    if (!c || !me || c.guest !== me) throw gone();
+    byVersion(c.version_id);
+    if ((await list(owner, 'comments', `&data->>parent_id=eq.${c.id}`)).length) throw new Stop(400, "This comment has replies, so it can't be deleted.");
+    await call(`/rest/v1/items?owner=eq.${owner}&kind=eq.comments&id=eq.${c.id}`, { method: 'DELETE' });
+    return { ok: true };
+  }
+  throw gone();
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return say(405, { error: 'Not allowed' });
+  try {
+    const raw = await req.text();
+    if (raw.length > 400_000) return say(413, { error: 'That is too large to send.' });
+    return say(200, await answer(JSON.parse(raw), (req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim()));
+  } catch (e) {
+    if (e instanceof Stop) return say(e.status, { error: e.message });
+    console.error((e as Error).message);
+    return say(500, { error: 'Something went wrong. Try again.' });
+  }
+});

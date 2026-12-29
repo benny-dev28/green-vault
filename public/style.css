@@ -63,7 +63,7 @@ button:disabled { opacity: .4; cursor: default; }
 .dur { right: 7px; } .ver { left: 7px; }
 .card-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 8px 6px 11px 12px; }
 .card h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-body p { grid-column: 1/-1; display: flex; justify-content: space-between; padding-right: 6px; color: var(--mute); font-size: 13.5px; }
+.card-body p { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 2px 8px; justify-content: space-between; padding-right: 6px; color: var(--mute); font-size: 13.5px; }
 .folder { display: flex; align-items: center; gap: 12px; padding: 11px 6px 11px 14px; } .folder > div:not(.menu) { flex: 1; min-width: 0; }
 .folder > .icon { color: var(--mute); } .folder p { color: var(--mute); font-size: 13px; }
 .folder.target { outline: 2px solid var(--accent); }
@@ -95,7 +95,7 @@ input:not([type=checkbox]):focus, textarea:focus { outline: 2px solid var(--acce
 input[type=checkbox] { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; flex: none; }
 fieldset { border: 0; padding: 0; margin: 0 0 18px; } legend { padding: 0; color: var(--mute); font-size: 14px; margin-bottom: 4px; }
 .check { display: flex; align-items: center; gap: 10px; padding: 7px 0; } fieldset .field { margin: 6px 0 10px; }
-.copy { display: flex; gap: 8px; margin-top: 14px; }
+.copy { display: flex; gap: 8px; margin-top: 14px; } .send { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; } .send + p { margin-top: 12px; }
 .tree { display: grid; max-height: 50vh; overflow: auto; } .tree button { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border-radius: 6px; text-align: left; } .tree button:hover:not(:disabled) { background: var(--hover); } .tree small { margin-left: auto; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 20px; } dt { color: var(--mute); } dd { overflow-wrap: anywhere; }
 .activity { max-height: 60vh; overflow: auto; margin: 0 -8px; } .activity a { display: block; padding: 10px 10px 10px 20px; border-radius: 6px; position: relative; } .activity a:hover { background: var(--hover); }
