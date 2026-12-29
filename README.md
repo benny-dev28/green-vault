@@ -30,6 +30,17 @@ git clone https://github.com/benny-dev28/green-vault && cd green-vault && sudo b
 It sets up https, makes a password, and prints the address. Files are kept on the server's own disk. Allow ports 80 and 443 in your provider's network settings. To update later, run `git pull && sudo bash deploy/install.sh` in the same folder; your files and settings are kept.
 Files on one server's disk have no second copy, so keep your originals somewhere else too.
 
+Many providers, Oracle Cloud included, have a "cloud-init script" box when you create the server. Paste this there and you never need a terminal.
+Choose your own password first (12 or more letters, numbers, dots, dashes or underscores), and don't use it anywhere else:
+
+```bash
+#!/bin/bash
+export ADMIN_PASSWORD='change-this-password' OWNER_NAME='Your name'
+git clone https://github.com/benny-dev28/green-vault /opt/green-vault && bash /opt/green-vault/deploy/install.sh
+```
+
+The address is `https://` followed by the server's public IP with dashes, then `.sslip.io`: for 203.0.113.7 it is `https://203-0-113-7.sslip.io`.
+
 **The large way**, for terabytes: put the files in a bucket instead.
 
 **1. Bucket.** Cloudflare R2 suits video because it doesn't charge for downloads; any S3-compatible service works.
