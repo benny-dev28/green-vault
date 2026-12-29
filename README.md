@@ -105,6 +105,8 @@ It is a personal vault: the first person to sign up owns it, and sign-up then cl
 Clients open review links without an account. They never reach the database: `supabase/functions/review` checks each request against the link.
 Turning downloads off hides the button, but anyone who can watch a video can still save the stream.
 
+Big videos upload in two steps: a light 540p copy first, so they can be watched and shared within seconds, then the full-quality file takes its place. A 3-second preview is made for playing on cards.
+
 On Supabase's free plan each file can be up to 50 MB and the vault about 1 GB.
 
 ## Tests

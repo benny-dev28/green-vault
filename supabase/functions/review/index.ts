@@ -163,7 +163,7 @@ async function answer(req: any, ip: string) {
   const reach = (up: any) => { const c = chain(up); return !c.some((f) => f.deleted_at) && (!up || c[0]?.id === up) && (!share.folder_id || c.some((f) => f.id === share.folder_id)); };
   const files = new Map(fileRows.filter((f) => !f.deleted_at && f.project_id === project.id && (share.asset_id ? !chain(f.folder_id).some((x) => x.deleted_at) : reach(f.folder_id))).map((f) => [f.id, f]));
   if (share.asset_id ? !files.size : share.folder_id && !reach(share.folder_id)) throw off;
-  const last = (f: any) => f.versions[f.versions.length - 1];
+  const last = (f: any) => f.versions[f.versions.length - 1], blobOf = (v: any) => v.blob ?? v.id;
   const file = (id: string) => files.get(id) ?? (() => { throw gone(); })();
   const byVersion = (id: string) => [...files.values()].find((f) => last(f).id === id) ?? (() => { throw new Stop(404, 'A newer version of this has been uploaded. Refresh the page to see it.'); })();
 
@@ -174,7 +174,7 @@ async function answer(req: any, ip: string) {
 
   async function cards(fs: any[]) {
     if (!fs.length) return [];
-    const ids = fs.flatMap((f) => [last(f).id, last(f).thumb]).filter(Boolean), url = new Map<string, string>();
+    const ids = fs.flatMap((f) => [blobOf(last(f)), last(f).thumb, last(f).clip]).filter(Boolean), url = new Map<string, string>();
     const wanted = fs.map((f) => last(f).id), counts = new Map<string, number>(), jobs: Promise<unknown>[] = [];
     for (let i = 0; i < ids.length; i += 200) jobs.push((async () => {
       const part = ids.slice(i, i + 200);
@@ -190,7 +190,7 @@ async function answer(req: any, ip: string) {
       const v = last(f), d = decisions.get(f.id);
       return {
         id: f.id, name: f.name, folder_id: f.folder_id, project_id: f.project_id, updated_at: f.updated_at, status: d && d.version === v.id ? d.status : 'review', comments: counts.get(v.id) ?? 0,
-        version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, silent: v.silent, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(v.id), thumb_url: v.thumb && url.get(v.thumb) },
+        version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, silent: v.silent, blob: v.blob, clip: v.clip, draft: v.draft, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(blobOf(v)), thumb_url: v.thumb && url.get(v.thumb), clip_url: v.clip && url.get(v.clip) },
       };
     });
   }
@@ -243,7 +243,7 @@ async function answer(req: any, ip: string) {
     if (!share.allow_download) throw new Stop(403, "This link doesn't allow downloads.");
     const v = last(byVersion(m[1]));
     const name = v.saved_ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + v.saved_ext : v.filename;
-    const r = await call(`/storage/v1/object/sign/vault/${owner}/${v.id}`, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) });
+    const r = await call(`/storage/v1/object/sign/vault/${owner}/${blobOf(v)}`, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) });
     return { url: `/storage/v1${r.signedURL}&download=${encodeURIComponent(name)}` };
   }
   if ((m = path.match(/^\/versions\/([\w-]+)\/comments$/))) {

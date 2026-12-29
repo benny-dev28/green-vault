@@ -142,6 +142,109 @@ async function media(file, ext, stage, item) {
   } finally { input.dispose?.(); }
 }
 
+// Looks at a video without converting it: how long it is, and how much its full-quality upload will weigh.
+export async function sizeUp(file, limits) {
+  const ext = extOf(file.name);
+  if (!VIDEO.includes(ext) && !/^video\//.test(file.type)) return null;
+  const M = await mb(), input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+  try {
+    if (!(await input.canRead())) return null;
+    const video = await input.getPrimaryVideoTrack();
+    if (!video || !(await video.canDecode())) return null;
+    const duration = await input.computeDuration(), rate = (file.size * 8) / duration, avc = (await video.getCodec()) === 'avc';
+    const asIs = avc && file.size <= limits.file * 0.95 && (limits.keep || rate <= 20e6);
+    return { duration, full: asIs ? file.size : (Math.min(5.7e6, (limits.target * 8) / duration) * duration) / 8 };
+  } catch { return null; } finally { input.dispose?.(); }
+}
+
+// The fast way to a light copy: the encoder shrinks each picture itself, which is about twice as
+// quick as drawing every frame first. Sound that is already AAC is carried over untouched.
+async function shrinkFast(M, input, video, audio, { width, height, bitrate, fps, onProgress, item }) {
+  if (await video.hasHighDynamicRange()) return null; // needs its colours converted, which the other way does
+  const turn = await video.getRotation(), flat = turn % 180 ? { width: height, height: width } : { width, height };
+  const every = fps > 32 ? 2 : 1, plain = { codec: 'avc1.4d401f', ...flat, bitrate, framerate: fps / every, avc: { format: 'avc' } };
+  let config = null;
+  for (const c of [{ ...plain, hardwareAcceleration: 'prefer-hardware' }, plain]) if ((await VideoEncoder.isConfigSupported(c).catch(() => null))?.supported) { config = c; break; }
+  if (!config) return null;
+  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+  const pictures = new M.EncodedVideoPacketSource('avc'), copy = audio && (await audio.getCodec()) === 'aac';
+  output.addVideoTrack(pictures, { rotation: turn });
+  const voice = audio && (copy ? new M.EncodedAudioPacketSource('aac') : new M.AudioSampleSource({ codec: 'aac', bitrate: 96_000 }));
+  if (voice) output.addAudioTrack(voice);
+  await output.start();
+  let wrong = null, chain = Promise.resolve();
+  const enc = new VideoEncoder({ output: (chunk, meta) => { chain = chain.then(() => pictures.add(M.EncodedPacket.fromEncodedChunk(chunk), meta)).catch((e) => { wrong ??= e; }); }, error: (e) => { wrong = e; } });
+  const quit = () => { wrong ??= new Error('stopped'); };
+  if (item) item.stop = quit;
+  try {
+    enc.configure(config);
+    const duration = await video.computeDuration(), start = await video.getFirstTimestamp();
+    const draw = async () => {
+      let n = 0;
+      for await (const s of new M.VideoSampleSink(video).samples()) {
+        if (wrong) { s.close(); throw wrong; }
+        if (n % every === 0) { const f = s.toVideoFrame(); enc.encode(f, { keyFrame: (n / every) % 60 === 0 }); f.close(); }
+        if (n % 15 === 0) onProgress?.(Math.min(1, (s.timestamp - start) / (duration - start)));
+        s.close(); n++;
+        while (enc.encodeQueueSize > 8 && !wrong) await new Promise((ok) => setTimeout(ok, 2));
+      }
+      await enc.flush(); await chain;
+      if (wrong) throw wrong;
+      pictures.close();
+    };
+    const speak = async () => {
+      if (!voice) return;
+      if (copy) { const meta = { decoderConfig: await audio.getDecoderConfig() }; for await (const p of new M.EncodedPacketSink(audio).packets()) { if (wrong) return; await voice.add(p, meta); } }
+      else for await (const s of new M.AudioSampleSink(audio).samples()) { if (wrong) { s.close(); return; } await voice.add(s); s.close(); }
+      voice.close();
+    };
+    await Promise.all([draw(), speak()]);
+    await output.finalize();
+    return new Blob([output.target.buffer], { type: 'video/mp4' });
+  } catch (e) {
+    wrong ??= e; await output.cancel().catch(() => {});
+    if (item && item.state !== 'uploading') throw e;
+    return null; // the usual way gets its turn
+  } finally { if (enc.state !== 'closed') enc.close(); }
+}
+
+// Makes a light version of a video, or of a few seconds of it. Gives null when this browser can't.
+export async function lighter(file, { short, bitrate, sound: wantSound, start = 0, length, onProgress, item }) {
+  const M = await mb(), input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+  try {
+    if (!(await input.canRead())) return null;
+    const video = await input.getPrimaryVideoTrack();
+    if (!video || !(await video.canDecode())) return null;
+    const picked = await pickSound(input), audio = wantSound ? picked.track : null;
+    const duration = await input.computeDuration(), w = await video.getDisplayWidth(), h = await video.getDisplayHeight(), fps = tidyRate((await video.computePacketStats(120)).averagePacketRate);
+    const k = Math.min(1, short / Math.min(w, h)), shape = { width: 2 * Math.round((w * k) / 2), height: 2 * Math.round((h * k) / 2), bitrate };
+    const codec = await M.getFirstEncodableVideoCodec(['avc', 'vp9', 'vp8'], shape);
+    if (!codec) return null;
+    const webm = codec !== 'avc', chip = await M.canEncodeVideo(codec, { ...shape, hardwareAcceleration: 'prefer-hardware' });
+    if (audio && !webm) await aacReady(M, audio, 96_000);
+    const about = { kind: 'video', duration, width: w, height: h, fps, silent: picked.any && !picked.track };
+    if (!webm && !length) {
+      const blob = await shrinkFast(M, input, video, audio, { ...shape, fps, onProgress, item });
+      if (blob) return { ...about, blob, type: 'video/mp4', ext: 'mp4', thumb: await videoThumb(blob, duration) };
+    }
+    const channels = audio ? Math.min(2, await audio.getNumberOfChannels()) : 0;
+    const output = new M.Output({ format: webm ? new M.WebMOutputFormat() : new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+    const run = await M.Conversion.init({
+      input, output, showWarnings: false, ...(length && { trim: { start, end: Math.min(duration, start + length) } }),
+      video: { width: shape.width, height: shape.height, fit: 'fill', bitrate, codec, forceTranscode: true, ...(fps > 32 && { frameRate: fps / 2 }), ...(chip && { hardwareAcceleration: 'prefer-hardware' }) },
+      audio: (t) => (t !== audio ? { discard: true } : { codec: webm ? 'opus' : 'aac', bitrate: 96_000, numberOfChannels: channels, forceTranscode: true }),
+    });
+    if (!run.isValid || run.discardedTracks.some((d) => d.track === video || d.track === audio)) return null;
+    run.onProgress = onProgress;
+    if (item) item.stop = () => run.cancel();
+    await run.execute();
+    const type = webm ? 'video/webm' : 'video/mp4';
+    return { ...about, blob: new Blob([output.target.buffer], { type }), type, ext: webm ? 'webm' : 'mp4', thumb: await videoThumb(new Blob([output.target.buffer], { type }), duration) };
+  } catch (e) { if (item && item.state !== 'uploading') throw e; return null; } finally { input.dispose?.(); }
+}
+// Three seconds from a quarter of the way in, small and silent, for playing on a card.
+export const preview = (file, duration) => (duration > 0 ? lighter(file, { short: 270, bitrate: 420_000, start: Math.max(0, Math.min(duration * 0.25, duration - 3)), length: 3 }) : null);
+
 const SOUND = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg' };
 const kindOf = (ext) => (VIDEO.includes(ext) ? 'video' : AUDIO.includes(ext) ? 'audio' : IMAGE[ext] ? 'image' : 'file');
 
