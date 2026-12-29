@@ -58,7 +58,7 @@ button:disabled { opacity: .4; cursor: default; }
 .thumb { position: relative; aspect-ratio: 16/9; background: #0c0d0d; border-radius: 10px; overflow: hidden; }
 .thumb, .tile { transition: scale .45s cubic-bezier(.2, .8, .2, 1), box-shadow .45s, background .3s; }
 @media (hover: hover) { .card:not(.tile, .ghost):hover .thumb, .tile:hover { scale: .98; } .card:not(.tile, .ghost):hover .thumb, .tile:hover { box-shadow: 0 0 0 1px rgb(47 200 122 / .16), 0 6px 18px -12px rgb(47 200 122 / .22); } .tile:hover { background: #212627; } }
-.peek { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #0c0c0c; opacity: 0; transition: opacity .3s; } .projects .peek { object-fit: cover; } .peek.on { opacity: 1; }
+.peek { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #0c0c0c; opacity: 0; transition: opacity .3s; } .peek.on { opacity: 1; }
 .peek-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--accent); transform-origin: left; animation: fill 3s linear infinite; } @keyframes fill { from { transform: scaleX(0); } }
 .dur, .ver, .draft { z-index: 1; } .draft { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 20px; background: rgb(8 20 13 / .82); color: var(--accent); font-size: 12.5px; font-weight: 600; }
 .thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -177,7 +177,6 @@ kbd { min-width: 22px; padding: 1px 6px; background: #262626; border-radius: 5px
 @keyframes dial { 0%, 6% { transform: rotate(0); } 24%, 32% { transform: rotate(150deg); } 48%, 56% { transform: rotate(-60deg); } 70%, 78% { transform: rotate(95deg); } 96%, 100% { transform: rotate(0); } }
 .still > * { animation: none; }
 .covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; margin: 16px 0 4px; } .covers button { display: grid; gap: 7px; padding: 5px 5px 8px; border-radius: 12px; font-size: 13px; text-align: center; color: var(--mute); transition: background .2s; } .covers button:hover { background: var(--hover); color: var(--text); } .covers button[aria-pressed=true] { color: var(--text); box-shadow: 0 0 0 2px var(--accent); } .covers .mini-art { width: 100%; height: auto; aspect-ratio: 1; border-radius: 8px; }
-.cover .peek { object-fit: cover; } .cover .peek-bar { z-index: 3; }
 .cover-text { position: absolute; left: 13px; right: 13px; bottom: 11px; z-index: 2; color: #fff; pointer-events: none; } .cover-text h3 { font-size: 16.5px; font-weight: 650; line-height: 1.25; text-shadow: 0 1px 8px rgb(0 20 20 / .4); } .cover-text p { margin-top: 1px; font-size: 12.5px; color: rgb(255 255 255 / .78); }
 .chips { position: absolute; top: 9px; right: 9px; z-index: 2; display: flex; gap: 5px; } .chips span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px; background: rgb(5 24 26 / .5); color: #fff; }
 .tile-foot { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 3px 2px 0 9px; color: var(--mute); font-size: 12.5px; } .tile-foot .icon-btn { width: 30px; height: 28px; color: var(--mute); }
