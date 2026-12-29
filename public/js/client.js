@@ -1,19 +1,42 @@
 // What clients see when they open a review link.
-import { html, api, useState, useEffect, useLoad, Link, Loading, AssetCard, FolderCard, plural, Logo, Wordmark } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, google, fail, toast, Link, Loading, AssetCard, FolderCard, plural, Logo, Wordmark } from './ui.js';
 import { Viewer } from './viewer.js';
 
 export function Client({ token, path }) {
   const base = `/s/${token}`;
   const { data: s, error, refresh } = useLoad(() => api(base), [token]);
   useEffect(() => { if (s?.title) document.title = s.title; }, [s]);
+  // The video opens first. Then Google offers "Continue as...", so a name and email need no typing.
+  const ask = google && s && !s.locked && !s.signin && !s.viewer && (s.allow_comments || s.allow_approve);
+  useEffect(() => {
+    if (!ask) return;
+    const t = setTimeout(() => google.offer((credential) => enter(base, credential).then((w) => { refresh(); toast(`Hi ${w.name.split(' ')[0]}, you can comment now`); }, fail)).catch(() => {}), 900);
+    return () => { clearTimeout(t); google.hide(); };
+  }, [!!ask]);
+  const leave = () => { google.forget(); refresh(); };
   if (!s) return html`<main class="gate"><${Loading} error=${error} /></main>`;
+  if (s.signin) return html`<${SignIn} base=${base} from=${s.from} done=${refresh} />`;
   if (s.locked) return html`<${Unlock} base=${base} done=${refresh} />`;
   const [kind, id] = path;
   const asset = s.asset_id || (kind === 'a' && id);
   if (asset) {
-    return html`<div class="shell viewing client"><${Viewer} id=${asset} base=${base} perms=${{ mail: s.mail, comments: s.allow_comments, approve: s.allow_approve, download: s.allow_download }} hrefFor=${(x) => `${base}/a/${x}`} back=${{ href: base, label: s.title }} /></div>`;
+    return html`<div class="shell viewing client"><${Viewer} id=${asset} base=${base} perms=${{ viewer: s.viewer, known: !!s.viewer, leave, mail: s.mail, comments: s.allow_comments, approve: s.allow_approve, download: s.allow_download }} hrefFor=${(x) => `${base}/a/${x}`} back=${{ href: base, label: s.title }} /></div>`;
   }
   return html`<${Browse} s=${s} base=${base} folder=${kind === 'f' ? id : null} />`;
+}
+
+const enter = (base, credential) => api(`${base}/signin`, { method: 'POST', body: { credential } });
+// Project links ask people to say who they are before anything is shown.
+function SignIn({ base, from, done }) {
+  const spot = useRef(), [err, setErr] = useState('');
+  useEffect(() => {
+    if (!google) return setErr("Sign-in isn't available right now. Ask for a personal link instead.");
+    google.offer((c) => enter(base, c).then(done, (e) => setErr(e.message)), spot.current).catch((e) => setErr(e.message));
+    return () => google.hide();
+  }, []);
+  return html`<main class="gate"><form onSubmit=${(e) => e.preventDefault()}><${Logo} size="44" /><h1>${from} shared a project with you</h1>
+    <p class="muted">Continue with your Google account to open it. There is nothing to sign up for.</p><div class="google" ref=${spot}></div>
+    ${err && html`<p class="error" role="alert">${err}</p>`}<small>${from} will see your name and email address.</small></form></main>`;
 }
 
 function Unlock({ base, done }) {

@@ -98,6 +98,8 @@ npm run build:hosted
 4. Publish `dist-cloud/` to any static host. For GitHub Pages, run `bash scripts/publish-site.sh`, then choose the `gh-pages` branch in the repository's Settings → Pages.
 
 It is a personal vault: the first person to sign up owns it, and sign-up then closes. Everything is protected by row level security.
+**Google for clients** (optional): make an OAuth client ID (type: web application) in Google Cloud with the site's address as an authorized JavaScript origin. Put it in `cloud/config.js`, and in the database with `insert into private.settings values ('google_client_id', '...')`. Personal links then offer one-tap "Continue as", and project links can require it. Browsers never reveal who is visiting without that tap.
+
 **Email alerts** (optional): set two secrets on the Supabase project, `MAIL_USER` (a Gmail address) and `MAIL_PASS` (an app password for it). The owner is told about client comments and decisions, and clients who leave an email are told about replies. Set `SITE_URL` if the site is not at the default address, or `MAIL_SERVER` (`host:465`) to use another mailbox.
 
 Clients open review links without an account. They never reach the database: `supabase/functions/review` checks each request against the link.

@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
 import { addFiles, addTree, readDrop, uploadDone, UploadTray, Arriving, uploading, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -152,22 +152,23 @@ const dateStr = (t) => { const d = new Date(t); return new Date(d - d.getTimezon
 
 function ShareDialog({ target, share, onClose, onChange }) {
   const [s, setS] = useState(share || null), [err, setErr] = useState('');
-  const [o, set] = useState({ allow_comments: share?.allow_comments ?? true, allow_approve: share?.allow_approve ?? true, allow_download: share?.allow_download ?? false, usePw: !!share?.has_password, password: '', expires: share?.expires_at ? dateStr(share.expires_at) : '' });
+  const [o, set] = useState({ allow_comments: share?.allow_comments ?? true, allow_approve: share?.allow_approve ?? true, allow_download: share?.allow_download ?? false, signin: share?.signin ?? false, usePw: !!share?.has_password, password: '', expires: share?.expires_at ? dateStr(share.expires_at) : '' });
   const tick = (k, label) => html`<label class="check"><input type="checkbox" checked=${o[k]} onChange=${(e) => set({ ...o, [k]: e.target.checked })} />${label}</label>`;
   const save = async (e) => {
     e.preventDefault(); setErr('');
     if (o.usePw && !o.password && !s?.has_password) return setErr('Type a password, or turn that option off.');
-    const body = { allow_comments: o.allow_comments, allow_approve: o.allow_approve, allow_download: o.allow_download, expires_at: o.expires ? new Date(`${o.expires}T23:59:59`).getTime() : null };
+    const body = { allow_comments: o.allow_comments, allow_approve: o.allow_approve, allow_download: o.allow_download, ...(google && { signin: o.signin }), expires_at: o.expires ? new Date(`${o.expires}T23:59:59`).getTime() : null };
     if (!o.usePw) body.password = null; else if (o.password) body.password = o.password;
     try {
       if (share) { await patch(`/shares/${share.id}`, body); onChange(); onClose(); toast('Link updated'); } else setS(await post('/shares', { ...target, ...body }));
     } catch (x) { setErr(x.message); }
   };
-  if (s && !share) return html`<${Dialog} title="Review link ready" onClose=${onClose}><p>Anyone with this link can open “${s.title}”${s.has_password ? ' using the password you set' : ''}.</p>
+  if (s && !share) return html`<${Dialog} title="Review link ready" onClose=${onClose}><p>${s.signin ? 'Anyone who continues with a Google account can' : 'Anyone with this link can'} open “${s.title}”${s.has_password ? ' using the password you set' : ''}.</p>
     <div class="copy"><input readonly aria-label="Review link" value=${s.url} onFocus=${(e) => e.target.select()} /><button class="btn primary" onClick=${() => copy(s.url)}>Copy link</button></div>
     <div class="send"><a class="btn" href=${`https://wa.me/?text=${encodeURIComponent(`${s.title}\n${s.url}`)}`} target="_blank" rel="noopener">Send on WhatsApp</a>${navigator.share && html`<button class="btn" onClick=${() => navigator.share({ title: s.title, url: s.url }).catch(() => {})}>More ways to send</button>`}</div>
     ${s.has_password && html`<p class="muted">Send the password in a separate message.</p>`}<//>`;
   return html`<${Dialog} title=${share ? 'Edit review link' : 'Share for review'} onClose=${onClose}><form onSubmit=${save}>
+    ${google && html`<div class="kinds" role="radiogroup" aria-label="Kind of link">${[[false, 'Personal link', 'Opens straight to the video. No sign-in.'], [true, 'Project link', 'People continue with Google first, so you see who opened it.']].map(([v, t, d]) => html`<label class=${o.signin === v ? 'on' : ''}><input type="radio" name="kind" checked=${o.signin === v} onChange=${() => set({ ...o, signin: v })} /><span><b>${t}</b><small>${d}</small></span></label>`)}</div>`}
     <fieldset><legend>Clients can</legend>${tick('allow_comments', 'Leave comments')}${tick('allow_approve', 'Approve or request changes')}${tick('allow_download', 'Download original files')}</fieldset>
     <fieldset><legend>Protection</legend>${tick('usePw', 'Require a password')}
       ${o.usePw && html`<label class="field"><span class="sr">Password</span><input type="text" autocomplete="off" placeholder=${share?.has_password ? 'Leave blank to keep the current password' : 'Password for clients'} value=${o.password} onInput=${(e) => set({ ...o, password: e.target.value })} /></label>`}
@@ -181,9 +182,9 @@ function Links({ setDialog, close }) {
   if (!data) return html`<${Loading} error=${error} />`;
   return html`<main class="page"><div class="page-head"><h1>Review links</h1></div>${!data.shares.length ? html`<div class="blank"><h2>No review links yet</h2><p>Open a project and choose Share to make a link for a client.</p><${Link} href="/" class="btn">Go to projects<//></div>`
     : html`<ul class="rows">${data.shares.map((s) => { const dead = s.expires_at && s.expires_at < Date.now(); return html`<li key=${s.id} class=${dead ? 'dead' : ''}><div class="row-main"><b>${s.title}</b><small>${s.title !== s.project ? `${s.project}. ` : ''}${s.views ? `Opened ${plural(s.views, 'time')}, last ${ago(s.last_viewed_at)}` : 'Not opened yet'}</small></div>
-      <small class="row-info">${[s.has_password && 'Password', s.allow_download && 'Downloads on', dead ? 'Expired' : s.expires_at && `Until ${new Date(s.expires_at).toLocaleDateString()}`].filter(Boolean).join(', ')}</small>
+      <small class="row-info">${[google && (s.signin ? 'Project link' : 'Personal link'), s.has_password && 'Password', s.allow_download && 'Downloads on', dead ? 'Expired' : s.expires_at && `Until ${new Date(s.expires_at).toLocaleDateString()}`].filter(Boolean).join(', ')}</small>
       <button class="btn small" onClick=${() => copy(s.url)}>Copy link</button>
-      <${Menu} label=${`Options for ${s.title}`} items=${[{ label: 'Open as a client', run: () => open(s.url, '_blank', 'noopener') }, { label: 'Edit', run: () => setDialog(html`<${ShareDialog} share=${s} onChange=${refresh} onClose=${close} />`) },
+      <${Menu} label=${`Options for ${s.title}`} items=${[s.people?.length > 0 && { label: 'See who opened it', run: () => setDialog(html`<${Dialog} title="Who opened this link" onClose=${close}><ul class="seen">${s.people.map((p) => html`<li><b>${p.name}</b><small>${p.email}</small><time>${ago(p.last)}</time></li>`)}</ul><//>`) }, { label: 'Open as a client', run: () => open(s.url, '_blank', 'noopener') }, { label: 'Edit', run: () => setDialog(html`<${ShareDialog} share=${s} onChange=${refresh} onClose=${close} />`) },
         { label: 'Turn off link', danger: true, run: () => setDialog(html`<${Confirm} title="Turn off this link?" action="Turn off link" onClose=${close} onYes=${() => del(`/shares/${s.id}`).then(refresh)}>Anyone who has it will lose access right away. Their comments stay on your files.<//>`) }]} /></li>`; })}</ul>`}</main>`;
 }
 

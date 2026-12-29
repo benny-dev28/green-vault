@@ -2,9 +2,9 @@
 // server version, using the database (db) and file storage (assets) that platform.js provides:
 // claude.ai's in hosted/js/platform.js, or Supabase's in cloud/js/platform.js.
 import { prepare, Refused } from './media.js';
-import { use, blobUrl, saveBlob, limits, signedOut, account, claudeTags, shares, askReview } from './platform.js';
+import { use, blobUrl, saveBlob, limits, signedOut, account, claudeTags, shares, askReview, google } from './platform.js';
 
-export { account, claudeTags, shares };
+export { account, claudeTags, shares, google };
 export const hosted = true;
 export const LIMIT_NOTE = `${limits.note} Larger videos are turned into a smaller review copy as they upload, up to about ${Math.floor((limits.target * 8) / 364_000 / 60)} minutes each.`;
 
@@ -140,13 +140,13 @@ function events() {
 }
 
 // ---- review links
-const shareJson = ({ pw, ...s }) => ({ ...s, has_password: !!pw, url: `${location.origin}${location.pathname}#s-${s.token}`, views: mem.visits.get(s.id)?.views ?? 0, last_viewed_at: mem.visits.get(s.id)?.last ?? null });
+const shareJson = ({ pw, ...s }) => ({ ...s, has_password: !!pw, url: `${location.origin}${location.pathname}#s-${s.token}`, views: mem.visits.get(s.id)?.views ?? 0, last_viewed_at: mem.visits.get(s.id)?.last ?? null, people: Object.entries(mem.visits.get(s.id)?.people ?? {}).map(([email, p]) => ({ email, ...p })).sort((a, b) => b.last - a.last) });
 async function shareFields(b) {
   const o = {};
   if ('title' in b) o.title = title(b.title, 'The link title');
   if ('password' in b) o.pw = b.password ? await hashPassword(title(b.password, 'The password')) : null;
   if ('expires_at' in b) o.expires_at = Number.isSafeInteger(b.expires_at) ? b.expires_at : null;
-  for (const k of ['allow_download', 'allow_comments', 'allow_approve']) if (k in b) o[k] = !!b[k];
+  for (const k of ['allow_download', 'allow_comments', 'allow_approve', 'signin']) if (k in b) o[k] = !!b[k];
   return o;
 }
 async function hashPassword(pw) {

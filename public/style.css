@@ -128,6 +128,9 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 20px; } dt { color
 .auth form > .text { justify-self: start; min-height: 32px; } .swap { color: var(--mute); } .swap button { color: var(--accent); font-weight: 600; min-height: 32px; }
 @media (max-width: 860px) { .auth { grid-template: auto 1fr / minmax(0, 1fr); } .auth-art { height: 172px; padding: 0; place-content: start center; } .auth-art svg { width: 300px; margin-top: -84px; } .auth-art p { display: none; } .auth-form { align-content: start; gap: 24px; } }
 
+.kinds { display: grid; gap: 8px; margin-bottom: 20px; } .kinds label { display: flex; gap: 12px; align-items: flex-start; padding: 13px 14px; border-radius: 14px; background: #232323; cursor: pointer; transition: background .2s, box-shadow .2s; } .kinds label.on { background: rgb(47 200 122 / .1); box-shadow: 0 0 0 1.5px var(--accent); } .kinds input { accent-color: var(--accent); width: 18px; height: 18px; margin: 2px 0 0; flex: none; } .kinds b { display: block; font-weight: 600; } .kinds small { display: block; }
+.google { min-height: 44px; color-scheme: light; } .seen { display: grid; gap: 4px; max-height: 55vh; overflow: auto; } .seen li { display: grid; grid-template-columns: 1fr auto; padding: 9px 0; } .seen b { font-weight: 550; } .seen small { grid-row: 2; overflow-wrap: anywhere; } .seen time { color: var(--mute); font-size: 13px; }
+
 /* sidebar */
 .shell:not(.client) { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100dvh; }
 .shell.rail:not(.client), .shell.viewing:not(.client) { grid-template-columns: 68px minmax(0, 1fr); }

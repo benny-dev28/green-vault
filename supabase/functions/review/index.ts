@@ -45,6 +45,43 @@ async function sign(s: string) {
   return hex(await crypto.subtle.sign('HMAC', k, enc.encode(s)));
 }
 const same = async (a: string, b: string) => (await sha(a)) === (await sha(b)); // comparing hashes gives nothing away through timing
+// ---- who is watching, from their Google account
+const b64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const parse = (s: string) => JSON.parse(new TextDecoder().decode(b64(s)));
+let keys: { at: number; list: any[] } = { at: 0, list: [] }, googleId: { at: number; id: string | null } = { at: 0, id: null };
+async function clientId() {
+  if (Date.now() - googleId.at > 60_000) googleId = { at: Date.now(), id: await rpc('review_setting', { name: 'google_client_id' }) };
+  return googleId.id;
+}
+// Checks that Google really signed this, for this site, just now.
+async function fromGoogle(jwt: string) {
+  const no = new Stop(401, "Google sign-in didn't work. Try again."), [h, p, s] = jwt.split('.'), id = await clientId();
+  if (!id || !s || jwt.length > 6000) throw no;
+  let head: any, body: any;
+  try { head = parse(h); body = parse(p); } catch { throw no; }
+  if (Date.now() - keys.at > 3_600_000 || !keys.list.some((k) => k.kid === head.kid)) {
+    if (Date.now() - keys.at < 10_000) throw no;
+    keys = { at: Date.now(), list: (await (await fetch(Deno.env.get('GOOGLE_CERTS') || 'https://www.googleapis.com/oauth2/v3/certs')).json()).keys };
+  }
+  const jwk = keys.list.find((k) => k.kid === head.kid);
+  if (head.alg !== 'RS256' || !jwk) throw no;
+  const key = await crypto.subtle.importKey('jwk', { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const now = Date.now() / 1000;
+  if (!(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64(s), enc.encode(`${h}.${p}`))) || body.aud !== id || !['https://accounts.google.com', 'accounts.google.com'].includes(body.iss) || body.exp < now - 30 || body.iat > now + 300 || body.email_verified !== true || !isEmail(body.email)) throw no;
+  return { email: body.email.toLowerCase(), name: String(body.name || body.email.split('@')[0]).trim().slice(0, 60) };
+}
+// A pass this browser keeps, so people are only asked once. It can't be made or changed without the secret.
+const DAYS = 90;
+async function makePass(who: { email: string; name: string }) {
+  const body = btoa(String.fromCharCode(...enc.encode(JSON.stringify({ ...who, until: Date.now() + DAYS * 86_400_000 }))));
+  return `${body}.${await sign(`pass|${body}`)}`;
+}
+async function readPass(pass: unknown) {
+  const [body, mark] = String(pass || '').slice(0, 2000).split('.');
+  if (!mark || !(await same(mark, await sign(`pass|${body}`)))) return null;
+  const who = parse(body);
+  return who.until > Date.now() ? { email: who.email as string, name: who.name as string } : null;
+}
 async function passwordOk(pw: string, stored: string) {
   const [salt, rounds, want] = stored.split(':');
   const k = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
@@ -106,6 +143,17 @@ async function answer(req: any, ip: string) {
     throw new Stop(401, 'This link needs a password.');
   }
 
+  const viewer = await readPass(req.pass);
+  if (method === 'POST' && path === '/signin') {
+    if (!(await rpc('review_allow', { key: `in:${share.id}:${ip}`, most: 30, seconds: 900 }))) throw new Stop(429, 'Too many tries. Wait 15 minutes, then try again.');
+    const who = await fromGoogle(String(body.credential || ''));
+    return { pass: await makePass(who), ...who };
+  }
+  if (share.signin && !viewer) {
+    if (method === 'GET' && path === '/') return { signin: true, from: (await ownerOf(owner))?.user_metadata?.name || 'The owner' };
+    throw new Stop(401, 'Sign in to open this link.');
+  }
+
   // What the link reaches: one file, one folder with everything in it, or the whole project.
   const inProject = `&data->>project_id=eq.${share.project_id}`;
   const [project, folderRows, fileRows] = await Promise.all([one(owner, 'projects', share.project_id), list(owner, 'folders', inProject), share.asset_id ? list(owner, 'files', `&id=eq.${share.asset_id}`) : list(owner, 'files', inProject)]);
@@ -120,6 +168,8 @@ async function answer(req: any, ip: string) {
   const byVersion = (id: string) => [...files.values()].find((f) => last(f).id === id) ?? (() => { throw new Stop(404, 'A newer version of this has been uploaded. Refresh the page to see it.'); })();
 
   const me = req.client && /^[a-z0-9]{20,64}$/.test(req.client) ? await sha(`${share.id}|${req.client}`) : null;
+  const meToo = viewer ? await sha(`${owner}|${viewer.email}`) : null; // the same person on another device or link
+  const isMine = (c: any) => (!!me && c.guest === me) || (!!meToo && c.account === meToo);
   const inside = (folder: any) => [...files.values()].filter((f) => (f.folder_id ?? null) === folder).sort(byName);
 
   async function cards(fs: any[]) {
@@ -159,18 +209,18 @@ async function answer(req: any, ip: string) {
     const [all, who] = await Promise.all([list(owner, 'comments', `&data->>version_id=eq.${versionId}`), ownerOf(owner)]);
     return { comments: all.sort((a, b) => a.created_at - b.created_at).map((c) => ({
       id: c.id, parent_id: c.parent_id, author: c.by ? who?.user_metadata?.name || 'The owner' : c.author, is_owner: !!c.by, internal: false, body: c.body, t: c.t,
-      drawing: c.drawing ? JSON.parse(c.drawing) : null, resolved: !!c.resolved, created_at: c.created_at, mine: !!me && c.guest === me,
+      drawing: c.drawing ? JSON.parse(c.drawing) : null, resolved: !!c.resolved, created_at: c.created_at, mine: isMine(c),
     })) };
   };
 
   let m: RegExpMatchArray | null;
   if (method === 'GET' && path === '/') {
-    later(rpc('review_visit', { share_owner: owner, share_id: share.id }));
+    later(rpc('review_visit', { share_owner: owner, share_id: share.id, ...(viewer && { viewer_email: viewer.email, viewer_name: viewer.name }) }));
     // Send along what the page will ask for next, so it opens after one trip instead of three.
     const only = share.asset_id ? [...files.values()][0] : null;
     const [who, first, said] = await Promise.all([ownerOf(owner), only ? detail(only) : contents(share.folder_id || null), only ? talk(last(only).id) : null]);
     return {
-      title: share.title, from: who?.user_metadata?.name || 'The owner', asset_id: share.asset_id, root: share.folder_id, mail: mailReady(),
+      title: share.title, from: who?.user_metadata?.name || 'The owner', asset_id: share.asset_id, root: share.folder_id, mail: mailReady(), viewer,
       allow_download: share.allow_download, allow_comments: share.allow_comments, allow_approve: share.allow_approve,
       ahead: only ? { [`/assets/${only.id}`]: first, [`/versions/${last(only).id}/comments`]: said } : { '/contents': first },
     };
@@ -178,7 +228,7 @@ async function answer(req: any, ip: string) {
   if (method === 'GET' && path === '/contents') return contents(new URLSearchParams(query).get('folder') || share.folder_id || null);
   if (method === 'GET' && (m = path.match(/^\/assets\/([\w-]+)$/))) return detail(file(m[1]));
   if (method === 'POST' && (m = path.match(/^\/assets\/([\w-]+)\/decision$/))) {
-    const f = file(m[1]), name = words(body.name, 'Your name', 60);
+    const f = file(m[1]), name = viewer?.name ?? words(body.name, 'Your name', 60);
     if (!share.allow_approve) throw new Stop(403, "This link doesn't allow approvals.");
     if (!['approved', 'changes'].includes(body.status)) throw new Stop(400, 'Unknown decision.');
     if (!(await rpc('review_allow', { key: `do:${share.id}`, most: 200, seconds: 3600 }))) throw new Stop(429, 'Too many changes at once. Try again later.');
@@ -201,16 +251,16 @@ async function answer(req: any, ip: string) {
     if (method === 'GET') return talk(v.id);
     if (method === 'POST') {
       if (!share.allow_comments) throw new Stop(403, "This link doesn't allow comments.");
-      if (!me) throw new Stop(400, 'Refresh the page and try again.');
-      const name = words(body.name, 'Your name', 60), text = words(body.body, 'The comment', 5000);
+      if (!me && !viewer) throw new Stop(400, 'Refresh the page and try again.');
+      const name = viewer?.name ?? words(body.name, 'Your name', 60), text = words(body.body, 'The comment', 5000);
       const all = body.parent_id ? await list(owner, 'comments', `&data->>version_id=eq.${v.id}`) : [];
-      const email = String(body.email ?? '').trim();
+      const email = viewer?.email ?? String(body.email ?? '').trim();
       if (email && !isEmail(email)) throw new Stop(400, "That email address doesn't look right. Fix it or leave it empty.");
       const parent = body.parent_id ? all.find((c) => c.id === body.parent_id && !c.parent_id) : null;
       if (body.parent_id && !parent) throw new Stop(400, 'That comment is no longer there to reply to.');
       if (!(await rpc('review_allow', { key: `say:${share.id}:${ip}`, most: 60, seconds: 300 })) || !(await rpc('review_allow', { key: `say:${share.id}`, most: 500, seconds: 3600 }))) throw new Stop(429, 'That is a lot of comments at once. Wait a few minutes.');
       await save(owner, 'comments', newId(), {
-        version_id: v.id, parent_id: parent?.id ?? null, by: null, guest: me, share_id: share.id, author: name, ...(email && { email }), body: text,
+        version_id: v.id, parent_id: parent?.id ?? null, by: null, guest: me, ...(meToo && { account: meToo }), share_id: share.id, author: name, ...(email && { email }), body: text,
         t: !parent && Number.isFinite(body.t) && body.t >= 0 ? body.t : null, drawing: parent ? null : drawing(body.drawing), resolved: false, created_at: Date.now(),
       });
       later(tellOwner(owner, f, name, parent ? 'replied on' : 'commented on', text.slice(0, 1500)));
@@ -219,7 +269,7 @@ async function answer(req: any, ip: string) {
   }
   if (method === 'DELETE' && (m = path.match(/^\/comments\/([\w-]+)$/))) {
     const c = await one(owner, 'comments', m[1]);
-    if (!c || !me || c.guest !== me) throw gone();
+    if (!c || !isMine(c)) throw gone();
     byVersion(c.version_id);
     if ((await list(owner, 'comments', `&data->>parent_id=eq.${c.id}`)).length) throw new Stop(400, "This comment has replies, so it can't be deleted.");
     await call(`/rest/v1/items?owner=eq.${owner}&kind=eq.comments&id=eq.${c.id}`, { method: 'DELETE' });

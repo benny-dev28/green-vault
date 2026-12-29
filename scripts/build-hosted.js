@@ -28,7 +28,7 @@ const cloud = build('dist-cloud', ['hosted', 'cloud'], { ...vendor, 'supabase.js
 fs.copyFileSync(at('public/icon.svg'), path.join(cloud, 'icon.svg'));
 fs.writeFileSync(path.join(cloud, '.nojekyll'), '');
 let config = fs.readFileSync(path.join(cloud, 'config.js'), 'utf8');
-for (const k of ['SUPABASE_URL', 'SUPABASE_KEY']) if (process.env[k]) config = config.replace(new RegExp(`${k} = '[^']*'`), `${k} = '${process.env[k]}'`);
+for (const k of ['SUPABASE_URL', 'SUPABASE_KEY', 'GOOGLE_CLIENT_ID']) if (process.env[k]) config = config.replace(new RegExp(`${k} = '[^']*'`), `${k} = '${process.env[k]}'`);
 fs.writeFileSync(path.join(cloud, 'config.js'), config);
 const url = /SUPABASE_URL = '([^']*)'/.exec(config)[1];
 const page = path.join(cloud, 'index.html');
