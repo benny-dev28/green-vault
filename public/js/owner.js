@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Peek, usePeek, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
 import { addFiles, addTree, readDrop, uploadDone, UploadTray, Arriving, uploading, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -55,7 +55,7 @@ export function Owner({ path, me, reloadMe }) {
   else if (kind === 'trash' && me.edit) page = html`<${Trash} ...${ctx} />`;
   else page = html`<div class="state"><p>That page doesn't exist.</p><${Link} href="/" class="btn">Go home<//></div>`;
   return html`<div class="shell ${kind === 'a' ? 'viewing' : ''} ${prefs().rail ? 'rail' : ''} ${prefs().small ? 'compact' : ''}">
-    <${Sidebar} ...${{ path, me, newProject, search, pick }} /><div class="content" key=${path.join('/') || 'home'}>${page}</div>
+    <${Sidebar} ...${{ path, me, newProject, search, pick }} /><div class="content">${kind !== 'a' && html`<header class="topbar"><button class="finder" onClick=${search}><${Icon} i="search" size="15" />Search<kbd>/</kbd></button></header>`}<div class="view" key=${path.join('/') || 'home'}>${page}</div></div>
     <input ref=${files} class="pick" type="file" multiple hidden onChange=${(e) => chosen(e)} /><input ref=${tree} type="file" webkitdirectory hidden onChange=${(e) => chosen(e, true)} />
     <${UploadTray} />${dialog}</div>`;
 }
@@ -72,16 +72,8 @@ function useDrop(on, take) {
   }];
 }
 
-function ProjectCard({ p, me, setDialog, close, refresh }) {
-  const [over, hover] = usePeek();
-  return html`<article class="card" ...${hover}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} />
-      <div class="thumb">${p.cover && fileUrl('', 'thumb', { id: p.cover, thumb: p.cover }) ? html`<img src=${fileUrl('', 'thumb', { id: p.cover, thumb: p.cover })} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i="folder" size="34" /></span>`}${over && p.clip && html`<${Peek} v=${{ clip: p.clip }} />`}</div>
-      <div class="card-body"><h3 title=${p.name}>${p.name}</h3>${me.edit && html`<${Menu} label=${`Options for ${p.name}`} items=${[
-        { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename project" label="Project name" value=${p.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/projects/${p.id}`, { name })} />`) },
-        shares && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: p.id }} onClose=${close} />`) },
-        { label: 'Move to trash', danger: true, run: () => trash('project', p, refresh) }]} />`}
-        <p>${plural(p.files, 'file')}<span>${bytes(p.bytes)}</span></p></div></article>`;
-}
+const SORTS = { updated: 'Last updated', name: 'Name', newest: 'Newest' };
+const ORDER = { updated: (a, b) => b.updated_at - a.updated_at, name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }), newest: (a, b) => b.created_at - a.created_at };
 
 function Home({ setDialog, close, me, newProject, upload }) {
   const { data, error, refresh } = useLoad(async () => ({ ...(await api('/projects')), recent: (await api('/recent')).assets }), []);
@@ -90,12 +82,21 @@ function Home({ setDialog, close, me, newProject, upload }) {
   const pending = data?.recent.some((a) => ['queued', 'running'].includes(a.version.proc));
   useEffect(() => { if (pending) { const t = setInterval(() => latest.current(), 4000); return () => clearInterval(t); } }, [pending]);
   if (!data) return html`<${Loading} error=${error} />`;
-  const hour = new Date().getHours(), first = (me.name || '').split(' ')[0];
-  const hello = `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${first && !['You', 'Owner', 'Someone'].includes(first) ? `, ${first}` : ''}`;
-  return html`<main class="page home" ...${zone}><div class="hero"><h1>${hello}</h1>${data.projects.length > 0 && html`<p>${[plural(data.projects.length, 'project'), plural(data.projects.reduce((n, p) => n + p.files, 0), 'file'), me.unseen > 0 && `${me.unseen} new from clients`].filter(Boolean).join(' · ')}</p>`}</div>
-    ${!data.projects.length ? !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2><p>Projects will show up here once they're added.</p></div>` : html`<div class="blank drop"><${Logo} size="52" /><h2>Drop your first video here</h2><p>Or start with an empty project. A project holds the footage, cuts and files for one job.</p><button class="btn primary" onClick=${newProject}>New project</button></div>`
-    : html`${data.recent.length > 0 && html`<section><div class="sub"><h2>Recent files</h2></div><div class="grid recent">${data.recent.slice(0, 5).map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" note=${a.project} />`)}</div></section>`}
-      <section><div class="sub"><h2>Projects</h2>${me.edit && html`<button class="btn small" onClick=${newProject}><${Icon} i="plus" size="17" />New project</button>`}</div><div class="grid projects">${data.projects.map((p) => html`<${ProjectCard} key=${p.id} ...${{ p, me, setDialog, close, refresh }} />`)}</div></section>`}
+  const first = (me.name || '').split(' ')[0], own = first && !['You', 'Owner', 'Someone'].includes(first) ? `${first}'s Vault` : 'My Vault';
+  const sort = SORTS[prefs().sort] ? prefs().sort : 'updated', list = !!prefs().list, projects = [...data.projects].sort(ORDER[sort]);
+  const menu = (p) => me.edit && html`<${Menu} label=${`Options for ${p.name}`} items=${[
+    { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename project" label="Project name" value=${p.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/projects/${p.id}`, { name })} />`) },
+    shares && { label: 'Share for review', run: () => setDialog(html`<${ShareDialog} target=${{ project_id: p.id }} onClose=${close} />`) },
+    { label: 'Move to trash', danger: true, run: () => trash('project', p, refresh) }]} />`;
+  return html`<main class="page home" ...${zone}>
+    <div class="space"><span class="space-badge" aria-hidden="true">${own.slice(0, 1)}</span><h1>${own}</h1><span class="grow"></span>${me.edit && data.projects.length > 0 && html`<button class="btn primary small" onClick=${newProject}><${Icon} i="plus" size="15" />New project</button>`}</div>
+    ${!data.projects.length ? !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2><p>Projects will show up here once they're added.</p></div>` : html`<div class="blank drop"><${Logo} size="44" /><h2>Drop your first video here</h2><p>Or start with an empty project. A project holds the footage, cuts and files for one job.</p><button class="btn primary" onClick=${newProject}>New project</button></div>`
+    : html`<div class="tools"><div class="choice" role="group" aria-label="View">${[[false, 'grid', 'Grid'], [true, 'list', 'List']].map(([v, i, t]) => html`<button aria-pressed=${list === v} aria-label=${t} title=${t} onClick=${() => setPref('list', v)}><${Icon} i=${i} size="15" /></button>`)}</div>
+        <${Menu} label="Sort projects" cls="sorter" items=${Object.entries(SORTS).map(([k, label]) => ({ label, on: k === sort, run: () => setPref('sort', k) }))}><${Icon} i="sort" size="16" /><span>Sorted by <b>${SORTS[sort]}</b></span><//><span class="grow"></span><small>${plural(projects.length, 'project')}, ${plural(projects.reduce((n, p) => n + p.files, 0), 'file')}</small></div>
+      ${list ? html`<ul class="lines projects">${projects.map((p) => html`<li key=${p.id}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} /><span class="mini-art"><${Art} id=${p.id} /></span><b>${p.name}</b><small>${plural(p.files, 'file')}</small><small>${bytes(p.bytes)}</small><small>${ago(p.updated_at)}</small>${menu(p)}</li>`)}</ul>`
+      : html`<div class="grid tiles projects">${projects.map((p) => html`<${Tile} key=${p.id} id=${p.id} name=${p.name} sub=${plural(p.files, 'file')} foot=${`Updated ${ago(p.updated_at)}`} href="/p/${p.id}" clip=${p.clip} chips=${p.shared ? [['link', 'Shared with a review link']] : []} menu=${menu(p)} />`)}
+          ${me.edit && html`<button class="tile new" onClick=${newProject}><span><${Icon} i="plus" size="18" /></span>New project</button>`}</div>`}
+      ${data.recent.length > 0 && html`<section><div class="sub"><h2>Recent files</h2></div><div class="grid recent">${data.recent.slice(0, 6).map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" note=${a.project} />`)}</div></section>`}`}
     ${over && html`<div class="overlay">Drop to upload</div>`}</main>`;
 }
 
@@ -137,7 +138,7 @@ function Library({ id, folder, setDialog, close, me, upload, pick }) {
       ${me.edit && html`<button class="btn" onClick=${() => setDialog(html`<${NameDialog} title="New folder" label="Folder name" action="Create folder" onClose=${close} onSave=${(name) => post('/folders', { project_id: id, parent_id: folder, name }).then(refresh)} />`)}><${Icon} i="folder" size="18" />New folder</button>
       ${shares && html`<button class="btn" onClick=${() => setDialog(html`<${ShareDialog} target=${{ project_id: id, folder_id: folder }} onClose=${close} />`)}><${Icon} i="link" size="18" />Share</button>`}`}</div>
     ${empty && !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2></div>` : empty ? html`<div class="blank drop"><h2>Drop files or folders here</h2><p>${LIMIT_NOTE}</p><button class="btn primary" onClick=${() => pick(false)}>Choose files</button></div>` : ''}
-    ${data.folders.length > 0 && html`<div class="grid folders">${data.folders.map((f) => html`<${FolderCard} key=${f.id} f=${f} href=${at(f.id)} drop=${{ ...dragItem('folder', f), ...dropOn(f) }} menu=${me.edit && html`<${Menu} label=${`Options for ${f.name}`} items=${items('folder', f)} />`} />`)}</div>`}
+    ${data.folders.length > 0 && html`<div class="grid tiles folders">${data.folders.map((f) => html`<${FolderCard} key=${f.id} f=${f} href=${at(f.id)} drop=${{ ...dragItem('folder', f), ...dropOn(f) }} menu=${me.edit && html`<${Menu} label=${`Options for ${f.name}`} items=${items('folder', f)} />`} />`)}</div>`}
     ${(data.assets.length > 0 || uploading(id, folder)) && html`<div class="grid"><${Arriving} project=${id} folder=${folder} />${data.assets.map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" drag=${dragItem('asset', a)} menu=${me.edit && html`<${Menu} label=${`Options for ${a.name}`} items=${items('asset', a)} />`} />`)}</div>`}
     ${over && html`<div class="overlay">Drop to upload to ${data.crumbs.at(-1)?.name ?? data.project.name}</div>`}</main>`;
 }

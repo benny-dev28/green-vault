@@ -27,6 +27,7 @@ export function Sidebar({ path, me, newProject, search, pick }) {
         ${data && !data.projects.length && html`<p class="muted">No projects yet</p>`}</nav></div>
     <div class="side-foot">
       ${me.edit && item('/trash', 'trash', 'Trash', kind === 'trash')}
+      <${Link} href="/settings" class="side-item me" title=${me.name || 'Settings'}><${Badge} name=${me.name || 'You'} id="me" /><span>${me.name || 'You'}</span><//>
       ${me.edit && html`<${Link} href="/settings" class="meter" title="Storage">${me.max ? html`<i><b style=${{ width: `${full}%` }}></b></i>` : ''}<small>${bytes(me.used)} ${me.max ? `of ${bytes(me.max)} used` : 'stored'}</small><//>`}
       ${claudeTags && html`<div class="side-people"><claude-people></claude-people><claude-share hidden><button class="btn small"><${Icon} i="link" size="17" /><span>Share vault</span></button></claude-share></div>`}
     </div></aside>`;

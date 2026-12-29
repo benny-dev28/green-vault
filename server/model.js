@@ -52,7 +52,7 @@ export function model({ db, storage, ownerName }) {
       const folders = db.all('SELECT * FROM folders WHERE project_id = ? AND parent_id IS ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', projectId, folderId);
       return {
         folders: folders.map((f) => ({
-          id: f.id, name: f.name, parent_id: f.parent_id,
+          id: f.id, name: f.name, parent_id: f.parent_id, updated_at: Math.max(f.created_at, db.get('SELECT max(updated_at) t FROM assets WHERE folder_id = ? AND deleted_at IS NULL', f.id).t ?? 0),
           items: db.get('SELECT (SELECT count(*) FROM assets WHERE folder_id = @id AND deleted_at IS NULL) + (SELECT count(*) FROM folders WHERE parent_id = @id AND deleted_at IS NULL) c', { id: f.id }).c,
         })),
         assets: db.all('SELECT * FROM assets WHERE project_id = ? AND folder_id IS ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', projectId, folderId)

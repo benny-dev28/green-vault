@@ -107,7 +107,9 @@ function Screen({ v, base, media, shown, drawing, setStrokes, strokes, toggle, p
     onPointerDown: (e) => { e.preventDefault(); canvas.current.setPointerCapture(e.pointerId); setStrokes([...strokes, [pt(e)]]); },
     onPointerMove: (e) => { if (e.buttons && canvas.current.hasPointerCapture(e.pointerId)) { const p = pt(e); setStrokes((s) => [...s.slice(0, -1), [...s[s.length - 1], p]]); } },
   } : { onClick: v.kind === 'video' ? toggle : undefined };
-  const src = fileUrl(base, 'media', v), place = useRef(null), shownSrc = useRef(src);
+  // Until the link to a new file has arrived, keep playing the one on screen.
+  const newest = fileUrl(base, 'media', v), kept = useRef(''), src = newest || kept.current, place = useRef(null), shownSrc = useRef(src);
+  if (newest) kept.current = newest;
   // When the full-quality file replaces the quick copy, carry on from the same moment.
   if (src && shownSrc.current && src !== shownSrc.current && media.current?.currentTime) place.current = { t: media.current.currentTime, play: !media.current.paused };
   shownSrc.current = src;

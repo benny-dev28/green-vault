@@ -58,8 +58,8 @@ export const STATUS = { review: 'Needs review', changes: 'Changes requested', ap
 export const Status = ({ s }) => html`<span class="status ${s}">${STATUS[s]}</span>`;
 
 // ---- small choices remembered in this browser
-let saved = {};
-try { saved = JSON.parse(localStorage.getItem('prefs')) || {}; } catch { /* storage is off */ }
+let saved = { rail: true };
+try { saved = { rail: true, ...JSON.parse(localStorage.getItem('prefs')) }; } catch { /* storage is off */ }
 export const prefs = () => saved;
 export function setPref(k, v) {
   saved = { ...saved, [k]: v };
@@ -77,6 +77,7 @@ const P = {
   home: '<path d="M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.250a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.730l-.22.380a2 2 0 0 0 .73 2.73l.15.100a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.090a2 2 0 0 0-.73 2.73l.22.380a2 2 0 0 0 2.73.730l.15-.08a2 2 0 0 1 2 0l.43.250a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.080a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.080a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>', list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>', sort: '<path d="M4 6h16M4 12h10M4 18h5"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
   pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -197,6 +198,19 @@ export function AssetCard({ a, base, href, menu, drag, note }) {
       <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
   </article>`;
 }
-export const FolderCard = ({ f, href, menu, drop }) => html`<article class="card folder" ...${drop}>
-  <${Link} href=${href} class="card-link" aria-label=${f.name} /><${Icon} i="folder" size="24" />
-  <div><h3 title=${f.name}>${f.name}</h3><p>${plural(f.items, 'item')}</p></div>${menu}</article>`;
+// Soft cover art for projects and folders. The same name and id always give the same picture.
+const SCENES = [['#0c5a45', '#27b77e', '#7fe3b0'], ['#0d4a63', '#1f9fb0', '#8fe6dc'], ['#1b5136', '#5aa84e', '#cfe58a'], ['#17406e', '#2f86c9', '#8fd6f2'], ['#0b5550', '#2aa198', '#a6ecc9'], ['#2c4a75', '#4f8f8b', '#9fe0b4']];
+const mix = (s) => [...s].reduce((n, c) => Math.imul(n ^ c.codePointAt(0), 16777619) >>> 0, 2166136261);
+export function Art({ id }) {
+  const n = mix(id), [deep, mid, light] = SCENES[(n >>> 7) % SCENES.length];
+  return html`<span class="art-bg" aria-hidden="true" style=${{ '--deep': deep, '--mid': mid, '--light': light, '--turn': `${(n >> 4) % 360}deg`, '--x': `${68 + ((n >> 13) % 16)}%`, '--y': `${28 + ((n >> 18) % 30)}%` }}><i></i></span>`;
+}
+export function Tile({ id, name, sub, foot, href, chips, clip, base = '', menu, cls = '', drop }) {
+  const [over, hover] = usePeek();
+  return html`<article class="card tile ${cls}" ...${drop} ...${hover}><${Link} href=${href} class="card-link" aria-label=${name} />
+    <div class="cover"><${Art} id=${id} />${over && clip && html`<${Peek} v=${{ clip }} base=${base} />`}
+      ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="13" /></span>`)}</span>`}
+      <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>
+    <div class="tile-foot"><span>${foot}</span>${menu}</div></article>`;
+}
+export const FolderCard = ({ f, href, menu, drop, base }) => html`<${Tile} cls="folder" id=${f.id} name=${f.name} sub=${plural(f.items, 'item')} foot=${f.updated_at ? `Updated ${ago(f.updated_at)}` : 'Folder'} chips=${[['folder', 'Folder']]} clip=${f.clip} ...${{ href, menu, drop, base }} />`;

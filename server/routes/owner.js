@@ -68,6 +68,8 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   r.get('/projects', (_req, res) => {
     res.json({ projects: db.all('SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY created_at DESC').map((p) => ({
       id: p.id, name: p.name, created_at: p.created_at,
+      updated_at: Math.max(p.created_at, db.get('SELECT max(updated_at) t FROM assets WHERE project_id = ? AND deleted_at IS NULL', p.id).t ?? 0),
+      shared: db.get('SELECT count(*) c FROM shares WHERE project_id = ? AND (expires_at IS NULL OR expires_at > ?)', p.id, Date.now()).c > 0,
       ...db.get('SELECT count(DISTINCT a.id) files, coalesce(sum(v.size + v.extra_size), 0) bytes FROM assets a JOIN versions v ON v.asset_id = a.id WHERE a.project_id = ? AND a.deleted_at IS NULL', p.id),
       cover: db.get('SELECT v.id FROM versions v JOIN assets a ON a.id = v.asset_id WHERE a.project_id = ? AND a.deleted_at IS NULL AND v.thumb_key IS NOT NULL ORDER BY v.created_at DESC LIMIT 1', p.id)?.id ?? null,
     })) });
