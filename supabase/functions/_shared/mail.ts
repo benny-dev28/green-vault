@@ -1,0 +1,60 @@
+// Sends email through the owner's own mailbox (Gmail by default) over an encrypted connection.
+// Needs two secrets: MAIL_USER, the address, and MAIL_PASS, an app password made for this site.
+const USER = (Deno.env.get('MAIL_USER') || '').trim(), PASS = (Deno.env.get('MAIL_PASS') || '').replace(/\s/g, '');
+const [HOST, PORT] = (Deno.env.get('MAIL_SERVER') || 'smtp.gmail.com:465').split(':');
+const CA = Deno.env.get('MAIL_CA'); // only for a mail server with its own certificate
+export const SITE = Deno.env.get('SITE_URL') || 'https://greenvault27.github.io/';
+export const mailReady = () => !!(USER && PASS);
+export const isEmail = (s: unknown): s is string => typeof s === 'string' && s.length <= 254 && /^[^\s@<>"(),:;\\]+@[^\s@<>"(),:;\\]+\.[^\s@<>"(),:;\\]+$/.test(s);
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = (s: string) => { let t = ''; for (const b of enc.encode(s)) t += String.fromCharCode(b); return btoa(t); };
+const wrap = (s: string) => (s.match(/.{1,76}/g) || []).join('\r\n');
+const line = (s: string, max = 120) => s.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+const header = (s: string) => `=?UTF-8?B?${b64(s)}?=`;
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export async function sendMail({ to, subject, heading, quote, text, button, href, foot }: Record<string, string>) {
+  if (!mailReady()) throw new Error('mail is not set up');
+  if (!isEmail(to) || !isEmail(USER)) throw new Error('bad address');
+  const plain = [heading, quote && `"${quote}"`, text, `${button}: ${href}`, foot].filter(Boolean).join('\n\n');
+  const page = `<!doctype html><html><body style="margin:0;padding:28px 14px;background:#f2f5f3;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#16211b">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="100%" style="max-width:520px;background:#fff;border-radius:14px" cellpadding="0" cellspacing="0"><tr><td style="padding:28px 30px 30px">
+<p style="margin:0 0 22px;font-size:16px;font-weight:700">Green <span style="color:#12824a">Vault</span></p>
+<h1 style="margin:0 0 14px;font-size:20px;line-height:1.35">${esc(heading)}</h1>
+${quote ? `<p style="margin:0 0 16px;padding:12px 16px;background:#f2f5f3;border-radius:10px;font-size:16px;line-height:1.5;white-space:pre-wrap">${esc(quote)}</p>` : ''}
+${text ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.5;color:#4d5a53">${esc(text)}</p>` : ''}
+<a href="${esc(href)}" style="display:inline-block;margin-top:6px;padding:12px 20px;background:#2fc87a;color:#06170d;border-radius:9px;font-size:15px;font-weight:600;text-decoration:none">${esc(button)}</a>
+</td></tr></table><p style="max-width:460px;margin:16px auto 0;font-size:12px;line-height:1.5;color:#77837c">${esc(foot || '')}</p></td></tr></table></body></html>`;
+  const mark = crypto.randomUUID();
+  const message = [
+    `From: ${header('Green Vault')} <${USER}>`, `To: <${to}>`, `Subject: ${header(line(subject))}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`, `Message-ID: <${mark}@${USER.split('@')[1]}>`,
+    'MIME-Version: 1.0', 'Auto-Submitted: auto-generated', `Content-Type: multipart/alternative; boundary="${mark}"`, '',
+    `--${mark}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(plain)),
+    `--${mark}`, 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(page)), `--${mark}--`, '',
+  ].join('\r\n');
+
+  const c = await Deno.connectTls({ hostname: HOST, port: Number(PORT), ...(CA && { caCerts: [CA] }) });
+  const stop = setTimeout(() => { try { c.close(); } catch { /* already closed */ } }, 20_000);
+  let left = '';
+  const answer = async (want: string) => { // reads one whole reply, which may run over several lines
+    for (;;) {
+      const m = left.match(/^(?:\d{3}-[^\n]*\n)*(\d{3})(?: [^\n]*)?\n/);
+      if (m) { left = left.slice(m[0].length); if (!m[1].startsWith(want)) throw new Error(`mail server said ${m[1]}`); return; }
+      const b = new Uint8Array(4096), n = await c.read(b);
+      if (n === null) throw new Error('mail server hung up');
+      left += dec.decode(b.subarray(0, n)).replace(/\r/g, '');
+    }
+  };
+  const tell = async (s: string, want: string) => { const b = enc.encode(s + '\r\n'); for (let at = 0; at < b.length;) at += await c.write(b.subarray(at)); await answer(want); };
+  try {
+    await answer('220');
+    await tell('EHLO greenvault', '250');
+    await tell(`AUTH PLAIN ${b64(`\0${USER}\0${PASS}`)}`, '235');
+    await tell(`MAIL FROM:<${USER}>`, '250');
+    await tell(`RCPT TO:<${to}>`, '25');
+    await tell('DATA', '354');
+    await tell(message + '\r\n.', '250'); // base64 bodies never start a line with a dot
+    await tell('QUIT', '2').catch(() => {});
+  } finally { clearTimeout(stop); try { c.close(); } catch { /* already closed */ } }
+}

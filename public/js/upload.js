@@ -1,16 +1,19 @@
 // Uploads run outside the pages so they carry on while you browse.
 import { api, html, useState, useEffect, Icon, bytes, clock, plural, sendFile, cancelFile } from './ui.js';
 
-const FILES = 3;
+const FILES = 4;
 let items = [];
 const listeners = new Set();
 let queued = false;
 const changed = () => { if (!queued) { queued = true; setTimeout(() => { queued = false; listeners.forEach((f) => f()); }, 120); } };
 export const uploadDone = new Set(); // pages add a callback to refresh themselves
 
+export const uploading = (project, folder) => items.some((i) => ['waiting', 'uploading'].includes(i.state) && !i.where.asset_id && i.where.project_id === project && (i.where.folder_id ?? null) === (folder ?? null));
+export const busyUploading = () => items.some((i) => ['waiting', 'uploading'].includes(i.state));
+
 export function addFiles(files, where) {
   for (const file of files) items.push({ id: Math.random(), file, where, name: file.name, size: file.size, state: 'waiting', done: 0, live: new Map(), marks: [] });
-  changed(); pump();
+  changed(); pump(); dispatchEvent(new Event('uploads'));
 }
 
 function pump() {
@@ -22,7 +25,7 @@ function pump() {
       if (next.state === 'cancelled') return;
       next.state = 'failed'; next.error = e.message; next.final = e.final; // final: trying again can't help
     }).finally(() => {
-      changed(); pump();
+      changed(); pump(); dispatchEvent(new Event('uploads')); if (next.preview) setTimeout(() => URL.revokeObjectURL(next.preview), 15_000);
       // Once everything has arrived, tidy the list away by itself.
       if (items.every((i) => i.state === 'done')) setTimeout(() => { if (items.every((i) => i.state === 'done')) { items = []; changed(); } }, 5000);
     });
@@ -64,6 +67,15 @@ export function UploadTray() {
       ${i.state === 'failed' && !i.final && html`<button class="btn small" onClick=${() => { i.state = 'waiting'; i.marks = []; changed(); pump(); }}>Resume</button>`}
       ${i.state === 'done' ? html`<${Icon} i="check" size="18" />` : html`<button class="icon-btn" aria-label=${`Cancel ${i.name}`} onClick=${() => cancel(i)}><${Icon} i="x" size="18" /></button>`}</li>`)}</ul>`}
   </section>`;
+}
+
+// Files on their way up, shown as cards in the folder they are going to.
+export function Arriving({ project, folder }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const f = () => tick((n) => n + 1); listeners.add(f); return () => listeners.delete(f); }, []);
+  return items.filter((i) => ['waiting', 'uploading'].includes(i.state) && !i.where.asset_id && i.where.project_id === project && (i.where.folder_id ?? null) === folder)
+    .map((i) => html`<article class="card asset ghost" key=${i.id}><div class="thumb">${i.preview ? html`<img src=${i.preview} alt="" />` : html`<span class="ph"><span class="spin"></span></span>`}<i class="going" style=${{ width: `${(sent(i) / i.size) * 100}%` }}></i></div>
+      <div class="card-body"><h3 title=${i.name}>${i.name}</h3><p><span class="note-line">${i.state === 'waiting' ? 'Waiting' : i.stage || `${Math.floor((sent(i) / i.size) * 100)}%`}</span></p></div></article>`);
 }
 
 // Reads a drop that may contain folders, keeping their structure.

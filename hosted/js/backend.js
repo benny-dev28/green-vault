@@ -223,7 +223,7 @@ const routes = [
   ['POST /assets/:/decision', ([id], b) => decide(file(id), b.status)],
   ['GET /versions/:/comments', async ([id]) => {
     const list = notes(id).sort((a, b) => a.created_at - b.created_at), name = await people(list.map((c) => c.by ?? uid));
-    return { comments: list.map((c) => { const mine = c.internal || (!!uid && c.by === uid); return { ...c, author: c.author || name(c.by ?? uid), is_owner: mine, mine, drawing: c.drawing ? JSON.parse(c.drawing) : null }; }) };
+    return { comments: list.map((c) => { const mine = c.internal || (!!uid && c.by === uid); return { ...c, author: c.author || name(c.by ?? uid), emailed: !!c.email, email: undefined, is_owner: mine, mine, drawing: c.drawing ? JSON.parse(c.drawing) : null }; }) };
   }],
   ['POST /versions/:/comments', async ([id], b) => {
     const body = String(b.body ?? '').trim();
@@ -235,7 +235,12 @@ const routes = [
     if (secret && !uid) throw oops('Private notes need you to be signed in.');
     const drawing = !parent && b.drawing?.length ? JSON.stringify(b.drawing.map((s) => s.map((p) => p.map((n) => Math.round(n * 1e4) / 1e4)))) : null;
     if (drawing?.length > 150_000) throw oops('That drawing is too detailed to save. Try fewer strokes.');
-    await save(secret ? 'mine' : 'comments', { id: newId(), version_id: id, parent_id: parent?.id ?? null, by: uid, body, t: parent ? null : b.t ?? null, drawing, resolved: false, created_at: Date.now() });
+    const cid = newId();
+    await save(secret ? 'mine' : 'comments', { id: cid, version_id: id, parent_id: parent?.id ?? null, by: uid, body, t: parent ? null : b.t ?? null, drawing, resolved: false, created_at: Date.now() });
+    // Tell a client their comment was answered, if they left an email address.
+    if (parent && !secret && account?.mail && notes(id).some((c) => c.email && (c.id === parent.id || c.parent_id === parent.id))) {
+      account.mail('reply', { comment: cid }).then((r) => { if (r.sent) dispatchEvent(new CustomEvent('say', { detail: `${parent.author || 'Your client'} was emailed about your reply` })); }, () => {});
+    }
   }],
   ['PATCH /comments/:', ([id], b) => patch(mem.mine.has(id) ? 'mine' : 'comments', id, { resolved: !!b.resolved })],
   ['DELETE /comments/:', async ([id]) => {
@@ -313,13 +318,16 @@ export async function sendFile(item, changed) {
       }
     }
   };
+  item.show = (t) => { item.preview ??= URL.createObjectURL(t); changed(); };
   let made;
   try { made = await prepare(item.file, stage, item, limits); } catch (e) { if (e instanceof Refused) e.final = true; throw e; }
-  const from = made.copy ? 0.9 : 0;
+  if (made.thumb) item.show(made.thumb);
+  const from = made.copy ? 0.7 : 0;
   stage('Uploading', from);
+  // The picture goes up alongside the file. It is worth having, but not worth failing for.
+  const small = made.thumb ? assets.upload(made.thumb, { type: 'image/jpeg' }).catch(() => null) : Promise.resolve(null);
   const main = await put(made.blob, made.type, (p) => { if (item.state === 'uploading') stage(`Uploading, ${Math.round(p * 100)}%`, from + (1 - from) * p); });
-  let thumb = null;
-  try { thumb = made.thumb && await put(made.thumb, 'image/jpeg'); } catch { /* the file matters more than its picture */ }
+  const thumb = await small;
   const undo = () => [main, thumb].forEach((x) => x && assets.delete(x.id).catch(() => {}));
   if (item.state !== 'uploading') { undo(); throw oops('Cancelled'); }
   const { where, file: src } = item, now = Date.now();
@@ -327,7 +335,7 @@ export async function sendFile(item, changed) {
   const v = {
     id: main.id, n: (old ? latest(old).n : 0) + 1, filename: src.name, size: main.sizeBytes, kind: made.kind, thumb: thumb?.id ?? null, thumb_size: thumb?.sizeBytes ?? 0,
     duration: made.duration ?? null, width: made.width ?? null, height: made.height ?? null, fps: made.fps ?? null, playable: !['file', 'pdf'].includes(made.kind) && !made.blind,
-    source_size: made.copy ? src.size : null, saved_ext: made.ext ?? null, created_at: now,
+    source_size: made.copy ? src.size : null, saved_ext: made.ext ?? null, silent: !!made.silent, created_at: now,
   };
   try {
     if (old) await patch('files', old.id, { versions: [...old.versions, v], updated_at: now });

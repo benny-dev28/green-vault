@@ -3,9 +3,12 @@
 import { SUPABASE_URL, SUPABASE_KEY } from '../config.js';
 
 export const claudeTags = false;
-export const limits = { file: 50 * 1024 ** 2, target: 44e6, any: true, note: 'Any type of file up to 50 MB.' };
+export const limits = { file: 50 * 1024 ** 2, target: 44e6, any: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
 export const signedOut = 'Please log in.';
-const QUOTA = 1e9, DAY = 86_400;
+const QUOTA = 1e9, DAY = 2 * 86_400;
+let used = 0;
+// Supabase's direct address for files, which is quicker for large uploads. If it can't be reached, the usual one is used.
+let STORAGE = SUPABASE_URL.replace(/^https:\/\/([a-z0-9]+)\.supabase\.co$/, 'https://$1.storage.supabase.co');
 
 const recovering = /type=recovery/.test(location.hash);
 const sb = globalThis.supabase.createClient(SUPABASE_URL || 'https://not-set-up.invalid', SUPABASE_KEY || 'none', { auth: { flowType: 'implicit', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
@@ -14,7 +17,7 @@ const say = (m, status) => Object.assign(new Error(m), { status });
 const OFFLINE = "Can't reach your vault. Check your connection and try again.";
 const lost = (e) => /fetch|network|load failed/i.test(e?.message || '') || e?.status === 0;
 
-sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') { location.hash = ''; location.reload(); } });
+sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') { forget().finally(() => { location.hash = ''; location.reload(); }); } });
 
 // ---- accounts
 export const account = {
@@ -41,6 +44,16 @@ export const account = {
   async setName(name) { const { error } = await sb.auth.updateUser({ data: { name } }); if (error) throw say(OFFLINE); },
   async email() { return (await session())?.user.email; },
   signOut: () => sb.auth.signOut({ scope: 'local' }),
+  // Email alerts. "ready" means the vault has a mailbox to send from.
+  async mail(action, extra = {}) {
+    const s = await session();
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/notify`, { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s?.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) }).catch(() => { throw say(OFFLINE); });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw say(b.error || "Couldn't send the email. Try again.", r.status);
+    return b;
+  },
+  async mailOn() { return !(await session())?.user.user_metadata.mail_off; },
+  async setMail(on) { const { error } = await sb.auth.updateUser({ data: { mail_off: !on } }); if (error) throw say(OFFLINE); },
 };
 
 // ---- saved data: every list is loaded once, then kept up to date across your devices
@@ -48,10 +61,36 @@ const LISTS = ['projects', 'folders', 'files', 'decisions', 'comments', 'mine', 
 const store = Object.fromEntries(LISTS.map((k) => [k, new Map()])), hear = Object.fromEntries(LISTS.map((k) => [k, new Set()]));
 let uid = null, loading = null, lastLoad = 0;
 const snap = (kind) => ({ docs: [...store[kind]].map(([id, data]) => ({ id, exists: true, data: () => data })), metadata: { fromCache: false, hasPendingWrites: false } });
-async function tell(kind) { if (kind === 'files') await sign().catch(() => {}); hear[kind].forEach((f) => f(snap(kind))); }
+// Lists are shown at once; links to pictures and videos are filled in a moment later if they are missing.
+function tell(kind) {
+  hear[kind].forEach((f) => f(snap(kind)));
+  remember();
+  if (kind === 'files') sign().then((n) => { if (n) hear.files.forEach((f) => f(snap('files'))); }).catch(() => {});
+}
+
+// A copy of your lists stays in this browser until you log out, so the vault opens immediately next time.
+const shelf = new Promise((ok) => { try { const r = indexedDB.open('green-vault', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch { ok(null); } });
+const kv = async (mode, run) => { const d = await shelf; return d && new Promise((ok) => { const r = run(d.transaction('kv', mode).objectStore('kv')); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); };
+let writing = 0;
+function remember() {
+  if (!fresh.done) return;
+  clearTimeout(writing);
+  writing = setTimeout(() => kv('readwrite', (s) => s.put({ uid, store, links: [...links] }, 'vault')).catch(() => {}), 800);
+}
+const forget = () => { clearTimeout(writing); fresh.done = false; return kv('readwrite', (s) => s.clear()); };
+async function recall() {
+  const c = await kv('readonly', (s) => s.get('vault'));
+  if (c?.uid !== uid) return false;
+  for (const k of LISTS) if (c.store[k]) store[k] = c.store[k];
+  for (const [id, l] of c.links) if (l.until > Date.now() + 3600_000) links.set(id, l);
+  return true;
+}
+// Changes wait for the newest lists, so an old copy can never overwrite something newer.
+const fresh = { done: false }; fresh.ready = new Promise((ok, no) => { fresh.ok = ok; fresh.no = no; }); fresh.ready.catch(() => {});
 const code = (c, m) => Object.assign(new Error(m || c), { code: c });
 const fault = (e) => (lost(e) ? code('unavailable') : /jwt|token/i.test(e.message || '') || e.status === 401 ? code('upstream_auth') : code('invalid_argument', e.message));
 
+const going = new Map();
 async function load() {
   const next = Object.fromEntries(LISTS.map((k) => [k, new Map()]));
   for (let from = 0; ; from += 1000) {
@@ -60,8 +99,15 @@ async function load() {
     for (const r of data) next[r.kind].set(r.id, r.data);
     if (data.length < 1000) break;
   }
+  for (const [mark, data] of going) { const [kind, id] = mark.split('/'); next[kind].set(id, data); } // still on its way to the server
   Object.assign(store, next); lastLoad = Date.now();
-  await Promise.all(LISTS.map(tell));
+  fresh.done = true; fresh.ok();
+  LISTS.forEach(tell);
+}
+async function open() {
+  const newest = load();
+  if (await Promise.race([recall(), newest.then(() => false)])) { newest.catch(() => setTimeout(() => load().catch(() => {}), 4000)); return; }
+  await newest;
 }
 function live() {
   sb.channel('items').on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, ({ eventType, new: now, old }) => {
@@ -77,12 +123,21 @@ function live() {
 }
 const parse = (path) => (path.startsWith('data/users/') ? ['mine', path.split('/')[3]] : path.split('/'));
 const db = {
-  collection: (path) => { const [kind] = parse(path); const c = { limit: () => c, onSnapshot(next, fail) { hear[kind].add(next); (loading ??= load().catch((e) => { loading = null; throw e; })).then(() => next(snap(kind)), fail); } }; return c; },
+  collection: (path) => { const [kind] = parse(path); const c = { limit: () => c, onSnapshot(next, fail) { hear[kind].add(next); (loading ??= open().catch((e) => { loading = null; throw e; })).then(() => next(snap(kind)), fail); } }; return c; },
   doc: (path) => {
     const [kind, id] = parse(path);
     return {
-      async set(data) { const { error } = await sb.from('items').upsert({ kind, id, data, updated_at: new Date().toISOString() }, { onConflict: 'owner,kind,id' }); if (error) throw fault(error); store[kind].set(id, data); tell(kind); },
-      async delete() { const { error } = await sb.from('items').delete().eq('kind', kind).eq('id', id); if (error) throw fault(error); store[kind].delete(id); tell(kind); },
+      // Shown straight away, then saved; put back as it was if saving fails.
+      async set(data) {
+        // Something new can't overwrite anything, so it doesn't wait for the newest lists.
+        if (store[kind].has(id)) await fresh.ready;
+        const had = store[kind].get(id), mark = `${kind}/${id}`;
+        store[kind].set(id, data); going.set(mark, data); tell(kind);
+        const { error } = await sb.from('items').upsert({ kind, id, data, updated_at: new Date().toISOString() }, { onConflict: 'owner,kind,id' });
+        if (going.get(mark) === data) going.delete(mark);
+        if (error) { if (store[kind].get(id) === data) { if (had) store[kind].set(id, had); else store[kind].delete(id); tell(kind); } throw fault(error); }
+      },
+      async delete() { await fresh.ready; const { error } = await sb.from('items').delete().eq('kind', kind).eq('id', id); if (error) throw fault(error); store[kind].delete(id); tell(kind); },
     };
   },
 };
@@ -90,15 +145,19 @@ const db = {
 // ---- files: private, shown through links that stop working after a day
 const links = new Map(), path = (id) => `${uid}/${id}`;
 async function sign(soon) {
+  await fresh.ready.catch(() => {});
   const want = [...store.files.values()].flatMap((f) => f.versions.flatMap((v) => [v.id, v.thumb])).filter((id) => id && (!links.has(id) || (soon && links.get(id).until < Date.now() + 6 * 3600_000)));
-  for (let i = 0; i < want.length; i += 100) await signSome(want.slice(i, i + 100));
+  const parts = []; for (let i = 0; i < want.length; i += 100) parts.push(signSome(want.slice(i, i + 100)));
+  await Promise.all(parts);
+  if (want.length) remember();
+  return want.length;
 }
 async function signSome(ids) {
   const { data, error } = await sb.storage.from('vault').createSignedUrls(ids.map(path), DAY);
   if (error) throw fault(error);
   data.forEach((d, i) => { if (d.signedUrl) links.set(ids[i], { url: d.signedUrl, until: Date.now() + DAY * 1000 }); });
 }
-export const blobUrl = (id) => links.get(id)?.url ?? 'data:,';
+export const blobUrl = (id) => links.get(id)?.url ?? ''; // empty until the link arrives
 export async function saveBlob(id, filename) {
   const { data, error } = await sb.storage.from('vault').createSignedUrl(path(id), 300, { download: filename });
   if (error) throw say(lost(error) ? OFFLINE : "Couldn't fetch that file. Refresh and try again.");
@@ -107,23 +166,22 @@ export async function saveBlob(id, filename) {
 const assets = {
   async upload(blob, { type, progress, started } = {}) {
     if (blob.size > limits.file) throw code('too_large', 'This file is over 50 MB.');
-    const { usage } = await assets.list();
-    if (usage.bytes + blob.size > QUOTA) throw code('quota_or_state');
+    if (used + blob.size > QUOTA) throw code('quota_or_state');
     const id = crypto.randomUUID().replaceAll('-', ''), s = await session();
     if (!s) throw code('upstream_auth');
     await new Promise((ok, no) => {
       const x = new XMLHttpRequest();
-      x.open('POST', `${SUPABASE_URL}/storage/v1/object/vault/${path(id)}`);
+      x.open('POST', `${STORAGE}/storage/v1/object/vault/${path(id)}`);
       for (const [k, v] of Object.entries({ apikey: SUPABASE_KEY, Authorization: `Bearer ${s.access_token}`, 'Content-Type': type || 'application/octet-stream', 'Cache-Control': 'max-age=31536000' })) x.setRequestHeader(k, v);
       x.upload.onprogress = (e) => progress?.(e.loaded / e.total);
-      x.onloadend = () => (x.status >= 200 && x.status < 300 ? ok() : no(code(!x.status ? 'store_unavailable' : x.status === 401 ? 'upstream_auth' : x.status === 413 ? 'too_large' : 'upstream_error', 'The file was refused.')));
+      x.onloadend = () => { if (!x.status && STORAGE !== SUPABASE_URL) STORAGE = SUPABASE_URL; return (x.status >= 200 && x.status < 300 ? ok() : no(code(!x.status ? 'store_unavailable' : x.status === 401 ? 'upstream_auth' : x.status === 413 ? 'too_large' : 'upstream_error', 'The file was refused.'))); };
       started?.(() => x.abort());
       x.send(blob);
     });
-    await signSome([id]).catch(() => {});
+    used += blob.size;
     return { id, sizeBytes: blob.size, contentType: type };
   },
-  async list() { const { data, error } = await sb.rpc('vault_bytes'); if (error) throw fault(error); return { usage: { bytes: Number(data), maxBytes: QUOTA } }; },
+  async list() { const { data, error } = await sb.rpc('vault_bytes'); if (error) throw fault(error); used = Number(data); return { usage: { bytes: used, maxBytes: QUOTA } }; },
   async delete(id) { const { error } = await sb.storage.from('vault').remove([path(id)]); if (error) throw fault(error); links.delete(id); return { deleted: true }; },
 };
 
@@ -144,7 +202,9 @@ const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(
 let guest = keep('guest');
 if (!guest) { guest = Array.from(crypto.getRandomValues(new Uint8Array(20)), (n) => n.toString(16).padStart(2, '0')).join(''); keep('guest', guest); }
 const grants = new Map();
+const ahead = new Map(); // the first answer already holds what the page asks for next
 export async function askReview(url, method, body) {
+  if (method === 'GET' && ahead.has(url)) { const b = ahead.get(url); ahead.delete(url); return b; }
   const [, token, rest] = /^\/s\/([^/?]+)(.*)$/.exec(url), pass = `review:${token}`;
   const r = await fetch(`${SUPABASE_URL}/functions/v1/review`, {
     method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
@@ -156,12 +216,21 @@ export async function askReview(url, method, body) {
   // A video keeps the address it started with for two hours, so it isn't reloaded while someone watches.
   const until = Date.now() + 2 * 3600_000, add = (id, u) => { if (id && u && !(links.get(id)?.until > Date.now())) links.set(id, { url: SUPABASE_URL + u, until }); };
   for (const a of [...(b.assets || []), ...(b.version ? [b] : [])]) { add(a.version.id, a.version.url); add(a.version.thumb, a.version.thumb_url); }
+  for (const [p, x] of Object.entries(b.ahead || {})) {
+    for (const a of [...(x.assets || []), ...(x.version ? [x] : [])]) { add(a.version.id, a.version.url); add(a.version.thumb, a.version.thumb_url); }
+    ahead.set(`/s/${token}${p}`, x); setTimeout(() => ahead.delete(`/s/${token}${p}`), 8000);
+  }
   if (rest.startsWith('/download/')) b.url = SUPABASE_URL + b.url;
   return b;
 }
 
 // ---- lets phones and computers install the site like an app
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  // Left until the page is up, so it never competes with what you are waiting for.
+  setTimeout(() => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}), had ? 1500 : 6000);
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) dispatchEvent(new Event('new-version')); });
+}
 let prompt = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; dispatchEvent(new Event('prefs')); });
 addEventListener('appinstalled', () => { prompt = null; dispatchEvent(new Event('prefs')); });

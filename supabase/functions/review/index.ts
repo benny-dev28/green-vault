@@ -1,6 +1,8 @@
 // Answers for people who open a review link. They have no account, so every request is checked here:
 // is the link still on, is the password right, and is the thing asked for inside what was shared?
 // deno-lint-ignore-file no-explicit-any
+import { isEmail, mailReady, sendMail, SITE } from '../_shared/mail.ts';
+
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -62,6 +64,25 @@ function drawing(d: unknown) {
   if (json.length > 150_000) throw new Stop(400, 'That drawing is too detailed to save. Try fewer strokes.');
   return json === '[]' ? null : json;
 }
+// Work that can finish after the answer has gone out, so clients never wait for it.
+const later = (p: Promise<unknown>) => { const q = p.catch((e) => console.error('later:', e.message)); (globalThis as any).EdgeRuntime?.waitUntil?.(q); };
+const people = new Map<string, { at: number; who: any }>();
+async function ownerOf(id: string) {
+  const c = people.get(id);
+  if (c && Date.now() - c.at < 300_000) return c.who;
+  const who = await call(`/auth/v1/admin/users/${id}`).catch(() => null);
+  if (who) people.set(id, { at: Date.now(), who });
+  return who;
+}
+async function tellOwner(owner: string, file: any, name: string, did: string, quote: string) {
+  if (!mailReady()) return;
+  const who = await call(`/auth/v1/admin/users/${owner}`); // read fresh, so turning alerts off works at once
+  if (!who?.email || who.user_metadata?.mail_off || !(await rpc('review_allow', { key: `mail:owner:${owner}`, most: 40, seconds: 3600 }))) return;
+  await sendMail({
+    to: who.email, subject: `${name} ${did} ${file.name}`, heading: `${name} ${did} ${file.name}`, quote, text: '', button: 'Open in Green Vault', href: `${SITE}#a-${file.id}`,
+    foot: 'You can turn these emails off in Settings.',
+  });
+}
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => 'abcdefghijkmnpqrstuvwxyz23456789'[n % 32]).join('');
 const byName = (a: any, b: any) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 
@@ -73,8 +94,6 @@ async function answer(req: any, ip: string) {
   if (!found) throw off;
   const owner = found.owner as string, share = row(found);
   if (share.expires_at && share.expires_at < Date.now()) throw off;
-  const project = await one(owner, 'projects', share.project_id);
-  if (!project || project.deleted_at) throw off;
 
   const grant = share.pw ? await sign(`${share.id}|${share.pw}`) : '';
   if (method === 'POST' && path === '/unlock') {
@@ -88,8 +107,9 @@ async function answer(req: any, ip: string) {
   }
 
   // What the link reaches: one file, one folder with everything in it, or the whole project.
-  const inProject = `&data->>project_id=eq.${project.id}`;
-  const [folderRows, fileRows] = await Promise.all([list(owner, 'folders', inProject), share.asset_id ? list(owner, 'files', `&id=eq.${share.asset_id}`) : list(owner, 'files', inProject)]);
+  const inProject = `&data->>project_id=eq.${share.project_id}`;
+  const [project, folderRows, fileRows] = await Promise.all([one(owner, 'projects', share.project_id), list(owner, 'folders', inProject), share.asset_id ? list(owner, 'files', `&id=eq.${share.asset_id}`) : list(owner, 'files', inProject)]);
+  if (!project || project.deleted_at) throw off;
   const folders = new Map(folderRows.map((f) => [f.id, f]));
   const chain = (id: any) => { const out: any[] = []; while (id && out.length < 60) { const f = folders.get(id); if (!f) break; out.push(f); id = f.parent_id; } return out; };
   const reach = (up: any) => { const c = chain(up); return !c.some((f) => f.deleted_at) && (!up || c[0]?.id === up) && (!share.folder_id || c.some((f) => f.id === share.folder_id)); };
@@ -105,52 +125,68 @@ async function answer(req: any, ip: string) {
   async function cards(fs: any[]) {
     if (!fs.length) return [];
     const ids = fs.flatMap((f) => [last(f).id, last(f).thumb]).filter(Boolean), url = new Map<string, string>();
-    for (let i = 0; i < ids.length; i += 200) {
+    const wanted = fs.map((f) => last(f).id), counts = new Map<string, number>(), jobs: Promise<unknown>[] = [];
+    for (let i = 0; i < ids.length; i += 200) jobs.push((async () => {
       const part = ids.slice(i, i + 200);
       const r = await call('/storage/v1/object/sign/vault', { method: 'POST', body: JSON.stringify({ expiresIn: HOURS * 3600, paths: part.map((x) => `${owner}/${x}`) }) });
       r.forEach((x: any, n: number) => x.signedURL && url.set(part[n], `/storage/v1${x.signedURL}`));
-    }
-    const decisions = new Map((await list(owner, 'decisions')).map((d) => [d.id, d])), counts = new Map<string, number>();
-    const wanted = fs.map((f) => last(f).id);
-    for (let i = 0; i < wanted.length; i += 100) {
+    })());
+    for (let i = 0; i < wanted.length; i += 100) jobs.push((async () => {
       for (const c of await list(owner, 'comments', `&data->>version_id=in.(${wanted.slice(i, i + 100).join(',')})`)) if (!c.resolved && !c.parent_id) counts.set(c.version_id, (counts.get(c.version_id) ?? 0) + 1);
-    }
+    })());
+    const decisions = new Map((await list(owner, 'decisions')).map((d) => [d.id, d]));
+    await Promise.all(jobs);
     return fs.map((f) => {
       const v = last(f), d = decisions.get(f.id);
       return {
         id: f.id, name: f.name, folder_id: f.folder_id, project_id: f.project_id, updated_at: f.updated_at, status: d && d.version === v.id ? d.status : 'review', comments: counts.get(v.id) ?? 0,
-        version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(v.id), thumb_url: v.thumb && url.get(v.thumb) },
+        version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, silent: v.silent, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(v.id), thumb_url: v.thumb && url.get(v.thumb) },
       };
     });
   }
 
-  let m: RegExpMatchArray | null;
-  if (method === 'GET' && path === '/') {
-    await rpc('review_visit', { share_owner: owner, share_id: share.id });
-    const who = await call(`/auth/v1/admin/users/${owner}`).catch(() => null);
-    return { title: share.title, from: who?.user_metadata?.name || 'The owner', asset_id: share.asset_id, root: share.folder_id, allow_download: share.allow_download, allow_comments: share.allow_comments, allow_approve: share.allow_approve };
-  }
-  if (method === 'GET' && path === '/contents') {
+  const contents = async (at: any) => {
     if (share.asset_id) return { crumbs: [], folders: [], assets: await cards([...files.values()]) };
-    const at = new URLSearchParams(query).get('folder') || share.folder_id || null;
     if (at && (!folders.has(at) || !reach(at))) throw gone();
     const up = chain(at).reverse(), crumbs = up.slice(share.folder_id ? up.findIndex((f) => f.id === share.folder_id) + 1 : 0);
     return {
       crumbs: crumbs.map((f) => ({ id: f.id, name: f.name })), assets: await cards(inside(at)),
       folders: folderRows.filter((f) => (f.parent_id ?? null) === at && !f.deleted_at).sort(byName).map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id, items: inside(f.id).length + folderRows.filter((x) => x.parent_id === f.id && !x.deleted_at).length })),
     };
+  };
+  const detail = async (f: any) => { const [card] = await cards([f]); return { ...card, versions: [card.version], siblings: share.asset_id ? [f.id] : inside(f.folder_id ?? null).map((x) => x.id) }; };
+  const talk = async (versionId: string) => {
+    const [all, who] = await Promise.all([list(owner, 'comments', `&data->>version_id=eq.${versionId}`), ownerOf(owner)]);
+    return { comments: all.sort((a, b) => a.created_at - b.created_at).map((c) => ({
+      id: c.id, parent_id: c.parent_id, author: c.by ? who?.user_metadata?.name || 'The owner' : c.author, is_owner: !!c.by, internal: false, body: c.body, t: c.t,
+      drawing: c.drawing ? JSON.parse(c.drawing) : null, resolved: !!c.resolved, created_at: c.created_at, mine: !!me && c.guest === me,
+    })) };
+  };
+
+  let m: RegExpMatchArray | null;
+  if (method === 'GET' && path === '/') {
+    later(rpc('review_visit', { share_owner: owner, share_id: share.id }));
+    // Send along what the page will ask for next, so it opens after one trip instead of three.
+    const only = share.asset_id ? [...files.values()][0] : null;
+    const [who, first, said] = await Promise.all([ownerOf(owner), only ? detail(only) : contents(share.folder_id || null), only ? talk(last(only).id) : null]);
+    return {
+      title: share.title, from: who?.user_metadata?.name || 'The owner', asset_id: share.asset_id, root: share.folder_id, mail: mailReady(),
+      allow_download: share.allow_download, allow_comments: share.allow_comments, allow_approve: share.allow_approve,
+      ahead: only ? { [`/assets/${only.id}`]: first, [`/versions/${last(only).id}/comments`]: said } : { '/contents': first },
+    };
   }
-  if (method === 'GET' && (m = path.match(/^\/assets\/([\w-]+)$/))) {
-    const f = file(m[1]), [card] = await cards([f]);
-    return { ...card, versions: [card.version], siblings: share.asset_id ? [f.id] : inside(f.folder_id ?? null).map((x) => x.id) };
-  }
+  if (method === 'GET' && path === '/contents') return contents(new URLSearchParams(query).get('folder') || share.folder_id || null);
+  if (method === 'GET' && (m = path.match(/^\/assets\/([\w-]+)$/))) return detail(file(m[1]));
   if (method === 'POST' && (m = path.match(/^\/assets\/([\w-]+)\/decision$/))) {
     const f = file(m[1]), name = words(body.name, 'Your name', 60);
     if (!share.allow_approve) throw new Stop(403, "This link doesn't allow approvals.");
     if (!['approved', 'changes'].includes(body.status)) throw new Stop(400, 'Unknown decision.');
     if (!(await rpc('review_allow', { key: `do:${share.id}`, most: 200, seconds: 3600 }))) throw new Stop(429, 'Too many changes at once. Try again later.');
     const now = await one(owner, 'decisions', f.id);
-    if (!now || now.version !== last(f).id || now.status !== body.status) await save(owner, 'decisions', f.id, { status: body.status, version: last(f).id, by: null, author: name, at: Date.now() });
+    if (!now || now.version !== last(f).id || now.status !== body.status) {
+      await save(owner, 'decisions', f.id, { status: body.status, version: last(f).id, by: null, author: name, at: Date.now() });
+      later(tellOwner(owner, f, name, body.status === 'approved' ? 'approved' : 'asked for changes to', ''));
+    }
     return { ok: true };
   }
   if (method === 'GET' && (m = path.match(/^\/download\/([\w-]+)$/))) {
@@ -161,25 +197,23 @@ async function answer(req: any, ip: string) {
     return { url: `/storage/v1${r.signedURL}&download=${encodeURIComponent(name)}` };
   }
   if ((m = path.match(/^\/versions\/([\w-]+)\/comments$/))) {
-    const v = last(byVersion(m[1])), all = await list(owner, 'comments', `&data->>version_id=eq.${v.id}`);
-    if (method === 'GET') {
-      const who = all.some((c) => c.by) ? await call(`/auth/v1/admin/users/${owner}`).catch(() => null) : null;
-      return { comments: all.sort((a, b) => a.created_at - b.created_at).map((c) => ({
-        id: c.id, parent_id: c.parent_id, author: c.by ? who?.user_metadata?.name || 'The owner' : c.author, is_owner: !!c.by, internal: false, body: c.body, t: c.t,
-        drawing: c.drawing ? JSON.parse(c.drawing) : null, resolved: !!c.resolved, created_at: c.created_at, mine: !!me && c.guest === me,
-      })) };
-    }
+    const f = byVersion(m[1]), v = last(f);
+    if (method === 'GET') return talk(v.id);
     if (method === 'POST') {
       if (!share.allow_comments) throw new Stop(403, "This link doesn't allow comments.");
       if (!me) throw new Stop(400, 'Refresh the page and try again.');
       const name = words(body.name, 'Your name', 60), text = words(body.body, 'The comment', 5000);
+      const all = body.parent_id ? await list(owner, 'comments', `&data->>version_id=eq.${v.id}`) : [];
+      const email = String(body.email ?? '').trim();
+      if (email && !isEmail(email)) throw new Stop(400, "That email address doesn't look right. Fix it or leave it empty.");
       const parent = body.parent_id ? all.find((c) => c.id === body.parent_id && !c.parent_id) : null;
       if (body.parent_id && !parent) throw new Stop(400, 'That comment is no longer there to reply to.');
       if (!(await rpc('review_allow', { key: `say:${share.id}:${ip}`, most: 60, seconds: 300 })) || !(await rpc('review_allow', { key: `say:${share.id}`, most: 500, seconds: 3600 }))) throw new Stop(429, 'That is a lot of comments at once. Wait a few minutes.');
       await save(owner, 'comments', newId(), {
-        version_id: v.id, parent_id: parent?.id ?? null, by: null, guest: me, share_id: share.id, author: name, body: text,
+        version_id: v.id, parent_id: parent?.id ?? null, by: null, guest: me, share_id: share.id, author: name, ...(email && { email }), body: text,
         t: !parent && Number.isFinite(body.t) && body.t >= 0 ? body.t : null, drawing: parent ? null : drawing(body.drawing), resolved: false, created_at: Date.now(),
       });
+      later(tellOwner(owner, f, name, parent ? 'replied on' : 'commented on', text.slice(0, 1500)));
       return { ok: true };
     }
   }
