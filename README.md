@@ -76,14 +76,29 @@ Making 1080p copies is the heavy part. Allow at least 2 CPUs, plus free disk for
 - Changing `ADMIN_PASSWORD` signs out every device.
 - Trash is deleted forever after 30 days (`TRASH_DAYS`), and unfinished uploads after 7 days without progress.
 
-## Two versions, one interface
+## Three versions, one interface
 
-`public/` is the interface. On your own server it talks to `server/`. The version hosted on claude.ai swaps in
-`hosted/js/backend.js`, which keeps data in that page's own storage (32 MB per file, about 1 GB in all). To rebuild its files into `dist/`:
+`public/` is the interface. What it talks to depends on where it runs:
+
+| Version | Data and files | Built into |
+|---|---|---|
+| Your own server | `server/` | runs as it is |
+| Website with sign-up, no server | Supabase: `cloud/`, `hosted/js/backend.js`, `supabase/` | `dist-cloud/` |
+| Page on claude.ai | that page's own storage: `hosted/` | `dist/` |
 
 ```bash
 npm run build:hosted
 ```
+
+**The website version** is plain files, so any static host works, such as GitHub Pages. To set it up:
+
+1. Create a Supabase project, run the file in `supabase/migrations/`, and deploy `supabase/functions/signup` with JWT checking off (it runs before anyone is signed in).
+2. Put the project's URL and publishable key in `cloud/config.js`. Both are meant to be public.
+3. In Supabase, set Authentication → URL Configuration → Site URL to the website's address, so password reset links work.
+4. Build, and publish `dist-cloud/`.
+
+It is a personal vault: the first person to sign up owns it, and sign-up then closes. Everything is protected by row level security.
+On Supabase's free plan each file can be up to 50 MB and the vault about 1 GB.
 
 ## Tests
 

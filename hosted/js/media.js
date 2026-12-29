@@ -1,8 +1,9 @@
-// Gets a file ready for storage that takes up to 32 MB each: reads its details, makes a thumbnail,
+// Gets a file ready for storage that has a size limit for each file: reads its details, makes a thumbnail,
 // and turns large or unusual video into an MP4 review copy, all inside the browser.
 export class Refused extends Error {}
 
-const LIMIT = 32 * 1024 ** 2, TARGET = 27e6;
+let LIMIT, TARGET, ANY; // set from the platform's limits
+const mbs = (n) => `${Math.round(n / 1024 ** 2)} MB`;
 const TEXT = { csv: 'text/csv', md: 'text/markdown', json: 'application/json', txt: 'text/plain', srt: 'text/plain', vtt: 'text/plain' };
 const IMAGE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 const VIDEO = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'ts', 'mts', 'm2ts', 'avi', 'mxf', 'wmv', 'mpg', 'mpeg', '3gp'], AUDIO = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus'];
@@ -68,12 +69,12 @@ async function media(file, ext, stage, item) {
     for (let squeeze = 1; ; squeeze *= 0.7) {
       const audioRate = video ? (duration > 300 ? 64_000 : 112_000) : Math.min(192_000, (TARGET * 8) / duration);
       const room = Math.min(8e6, (TARGET * 8 * squeeze) / duration - (audio ? audioRate : 0));
-      if (video && !rewrap && room < 300_000) throw new Refused(`This video is ${Math.round(duration / 60)} minutes long, too long to fit here. Trim or split it into parts under 9 minutes.`);
+      if (video && !rewrap && room < 300_000) throw new Refused(`This video is ${Math.round(duration / 60)} minutes long, too long to fit here. Trim or split it into parts under ${Math.floor((TARGET * 8) / 364_000 / 60)} minutes.`);
       if (!video && audioRate < 48_000) throw new Refused('This recording is too long to fit here. Split it into parts.');
       const short = room > 2.6e6 ? 1080 : room > 1e6 ? 720 : room > 5e5 ? 540 : 360;
       const side = Math.min(short, about.width || 0, about.height || 0), even = side - (side % 2);
       const codec = video && !rewrap && await M.getFirstEncodableVideoCodec(['avc', 'vp9', 'av1', 'vp8'], { width: 1280, height: 720, bitrate: Math.round(room) });
-      if (video && !rewrap && !codec) throw new Refused("This browser can't convert video. Try Chrome, Edge or Safari, or add an MP4 under 32 MB.");
+      if (video && !rewrap && !codec) throw new Refused(`This browser can't convert video. Try Chrome, Edge or Safari, or add an MP4 under ${mbs(LIMIT)}.`);
       const webm = ['vp8', 'vp9'].includes(codec);
       const output = new M.Output({ format: webm ? new M.WebMOutputFormat() : new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
       const run = await M.Conversion.init({
@@ -81,7 +82,7 @@ async function media(file, ext, stage, item) {
         video: rewrap ? {} : { ...(about.width >= about.height ? { height: even } : { width: even }), bitrate: Math.round(room), codec, forceTranscode: true },
         audio: audio ? (rewrap && ['aac', 'mp3'].includes(acodec) ? {} : sound ? { codec: webm ? 'opus' : sound, bitrate: Math.round(audioRate) } : { discard: true }) : {},
       });
-      if (!run.isValid || (video && run.discardedTracks.some((d) => d.track === video))) throw new Refused("Your browser can't convert this file. Export it as an H.264 MP4 under 32 MB and add it again.");
+      if (!run.isValid || (video && run.discardedTracks.some((d) => d.track === video))) throw new Refused(`Your browser can't convert this file. Export it as an H.264 MP4 under ${mbs(LIMIT)} and add it again.`);
       const label = rewrap ? 'Getting it ready' : video ? `Making a ${side}p review copy` : 'Converting the sound';
       run.onProgress = (p) => { try { stage(`${label}, ${Math.round(p * 100)}%`, p * 0.9); } catch { run.cancel(); } };
       item.stop = () => run.cancel();
@@ -94,12 +95,29 @@ async function media(file, ext, stage, item) {
   } finally { input.dispose?.(); }
 }
 
-export async function prepare(file, stage, item) {
+const SOUND = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg' };
+const kindOf = (ext) => (VIDEO.includes(ext) ? 'video' : AUDIO.includes(ext) ? 'audio' : IMAGE[ext] ? 'image' : 'file');
+
+export async function prepare(file, stage, item, limits) {
+  LIMIT = limits.file; TARGET = limits.target; ANY = limits.any;
+  try { return await sort(file, stage, item); } catch (e) {
+    // Where any file may be kept, one that can't be previewed is still stored exactly as it is.
+    if (e instanceof Refused && ANY && file.size && file.size <= LIMIT) return { kind: kindOf(extOf(file.name)), blind: true, blob: file, type: 'application/octet-stream' };
+    throw e;
+  }
+}
+
+async function sort(file, stage, item) {
   const ext = extOf(file.name);
   if (!file.size) throw new Refused('This file is empty.');
+  if (ANY && SOUND[ext] && file.size <= LIMIT) {
+    stage('Reading the file');
+    const M = await mb(), input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+    try { return { kind: 'audio', blob: file, type: SOUND[ext], duration: await input.computeDuration() }; } catch { throw new Refused("This sound file can't be read."); } finally { input.dispose?.(); }
+  }
   if (VIDEO.includes(ext) || AUDIO.includes(ext) || /^(video|audio)\//.test(file.type)) return media(file, ext, stage, item);
   if (ext !== 'svg' && (IMAGE[ext] || /^image\//.test(file.type))) { stage('Reading the picture'); return image(file, ext); }
-  if (file.size > LIMIT) throw new Refused('This is over 32 MB, the most this web version can keep for this type of file.');
+  if (file.size > LIMIT) throw new Refused(`This is over ${mbs(LIMIT)}, the most that can be kept for this type of file.`);
   if (ext === 'pdf') return { kind: 'pdf', blob: file, type: 'application/pdf' };
   if (TEXT[ext]) return { kind: 'file', blob: file, type: TEXT[ext] };
   throw new Refused(`${ext ? `.${ext} files` : 'Files like this'} can't be stored in the web version. It takes video, audio, images, PDF and text.`);

@@ -1,9 +1,12 @@
-// How the interface reaches its data when the page is hosted on claude.ai. It answers the same
-// calls as the server version, using the page's own database (db) and file storage (assets).
+// How the interface reaches its data without a server of its own. It answers the same calls as the
+// server version, using the database (db) and file storage (assets) that platform.js provides:
+// claude.ai's in hosted/js/platform.js, or Supabase's in cloud/js/platform.js.
 import { prepare, Refused } from './media.js';
+import { use, blobUrl, saveBlob, limits, signedOut, account, claudeTags } from './platform.js';
 
+export { account, claudeTags };
 export const hosted = true;
-export const LIMIT_NOTE = 'Video, audio, images, PDF and text. Large videos are turned into a smaller review copy as they upload, up to about 9 minutes each.';
+export const LIMIT_NOTE = `${limits.note} Larger videos are turned into a smaller review copy as they upload, up to about ${Math.floor((limits.target * 8) / 364_000 / 60)} minutes each.`;
 
 // Links inside the page look like #p-abc123-f-def456
 export const toHref = (path) => '#' + path.slice(1).replaceAll('/', '-');
@@ -22,6 +25,7 @@ const SAY = {
   revoked: 'Your access changed. Refresh the page.',
   upstream_auth: 'Your sign-in ran out. Refresh the page.',
   unsupported_type: null, too_large: null,
+  store_unavailable: 'The connection dropped. Press Resume to try again.',
 };
 const explain = (e) => (e?.code ? oops(SAY[e.code] ?? (e.code in SAY ? e.message : "Couldn't save that. Check your connection and try again.")) : e);
 
@@ -33,10 +37,10 @@ let db, assets, user, uid = null, can = { edit: false, write: false }, usage = n
 let told = false;
 const tell = () => { if (!told) { told = true; setTimeout(() => { told = false; dispatchEvent(new Event('data')); }, 60); } };
 
-const ready = (async () => {
-  const use = (n) => (globalThis.claude?.use ? claude.use(n).catch(() => null) : Promise.resolve(null));
+let ready = null;
+const connect = async () => {
   [db, assets, user] = await Promise.all([use('db'), use('assets'), use('user')]);
-  if (!db) throw oops('Sign in to claude.ai to open this vault. If you are signed in, refresh the page.');
+  if (!db) throw oops(signedOut, account ? 401 : 400);
   uid = (await user?.id?.().catch(() => null)) ?? null;
   can.edit = (await user?.canEdit?.().catch(() => null)) ?? !!assets;
   can.write = can.edit || ((await user?.can?.('data.write').catch(() => null)) ?? true) !== false;
@@ -50,8 +54,9 @@ const ready = (async () => {
   });
   await Promise.all([...NAMES.map((n) => listen(n, db.collection(n).limit(1000))), ...(uid ? [listen('mine', db.collection(`data/users/${uid}`).limit(1000))] : [])]);
   measure();
-})();
-ready.catch(() => {});
+};
+// A failed start is tried again on the next call, such as after logging in.
+const start = () => (ready ??= connect().catch((e) => { ready = null; throw e; }));
 const measure = async () => { try { usage = (await assets?.list())?.usage ?? null; tell(); } catch { /* the meter is optional */ } };
 
 const refOf = (name, id) => db.doc(name === 'mine' ? `data/users/${uid}/${id}` : `${name}/${id}`);
@@ -135,9 +140,10 @@ function events() {
 // ---- the same addresses the server answers
 const TYPES = { project: 'projects', folder: 'folders', asset: 'files' };
 const routes = [
-  ['GET /me', async () => ({ ...can, name: uid ? (await people([uid]))(uid) : '', used: usage?.bytes ?? [...mem.files.values()].reduce((s, f) => s + size(f), 0), max: usage?.maxBytes, files: mem.files.size, unseen: events().filter((e) => e.unseen).length })],
+  ['GET /me', async () => ({ ...can, name: uid ? (await people([uid]))(uid) : '', email: await account?.email(), used: usage?.bytes ?? [...mem.files.values()].reduce((s, f) => s + size(f), 0), max: usage?.maxBytes, files: mem.files.size, unseen: events().filter((e) => e.unseen).length })],
   ['GET /activity', async () => { const list = events(), name = await people(list.map((e) => e.by)); return { events: list.map((e) => ({ ...e, actor: name(e.by) })) }; }],
   ['POST /activity/seen', async () => { if (uid && events().some((e) => e.unseen)) await save('mine', { id: 'seen', at: Date.now() }); }],
+  ['PATCH /settings', async (_, b) => { await account.setName(title(b.name, 'Your name')); tell(); }],
   ['GET /recent', () => ({ assets: all('files', (f) => alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at).slice(0, 10).map(withProject) })],
   ['GET /search', async (_, __, q) => {
     const want = (q.get('q') || '').trim().toLowerCase(), has = (s) => s.toLowerCase().includes(want);
@@ -245,7 +251,7 @@ function decide(f, s) {
 }
 
 export async function api(url, { method = 'GET', body = {} } = {}) {
-  await ready;
+  await start();
   if (broken) throw broken;
   const [path, q] = url.split('?');
   for (const r of routes) {
@@ -256,33 +262,30 @@ export async function api(url, { method = 'GET', body = {} } = {}) {
 }
 
 // ---- files
-export const fileUrl = (_base, kind, v) => `/_blob/${kind === 'thumb' ? v.thumb : v.id}`;
+export const fileUrl = (_base, kind, v) => blobUrl(kind === 'thumb' ? v.thumb : v.id);
 export async function download(_base, v) {
-  const d = await globalThis.claude?.use('downloads').catch(() => null);
-  if (!d) throw oops("Downloads aren't available in this view.");
-  const r = await fetch(fileUrl('', 'media', v));
-  if (!r.ok) throw oops("Couldn't fetch that file. Refresh and try again.");
   const ext = v.saved_ext, filename = ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + ext : v.filename;
-  try { await d.save({ filename, data: await r.blob() }); } catch (e) { if (!/declin|cancel|denied/i.test(`${e?.code} ${e?.message}`)) throw oops("The download didn't start. Try again."); }
+  await saveBlob(v.id, filename);
 }
 
 export async function sendFile(item, changed) {
-  await ready;
+  await start();
   editor();
   if (!assets) throw oops("Uploads aren't available in this view.");
   const stage = (text, part = 0) => { if (item.state !== 'uploading') throw oops('Cancelled'); item.stage = text; item.done = item.size * part; changed(); };
-  const put = async (blob, type) => {
+  const put = async (blob, type, progress) => {
     for (let tries = 0; ; tries++) {
-      try { return await assets.upload(blob, { type }); } catch (e) {
+      try { return await assets.upload(blob, { type, ...(account && { progress, started: (stop) => { item.stop = stop; } }) }); } catch (e) {
         if (e.code !== 'store_unavailable' || tries) throw explain(e);
         await new Promise((r) => setTimeout(r, 1500));
       }
     }
   };
   let made;
-  try { made = await prepare(item.file, stage, item); } catch (e) { if (e instanceof Refused) e.final = true; throw e; }
-  stage('Uploading', 0.95);
-  const main = await put(made.blob, made.type);
+  try { made = await prepare(item.file, stage, item, limits); } catch (e) { if (e instanceof Refused) e.final = true; throw e; }
+  const from = made.copy ? 0.9 : 0;
+  stage('Uploading', from);
+  const main = await put(made.blob, made.type, (p) => { if (item.state === 'uploading') stage(`Uploading, ${Math.round(p * 100)}%`, from + (1 - from) * p); });
   let thumb = null;
   try { thumb = made.thumb && await put(made.thumb, 'image/jpeg'); } catch { /* the file matters more than its picture */ }
   const undo = () => [main, thumb].forEach((x) => x && assets.delete(x.id).catch(() => {}));
@@ -291,7 +294,7 @@ export async function sendFile(item, changed) {
   const old = where.asset_id && mem.files.get(where.asset_id);
   const v = {
     id: main.id, n: (old ? latest(old).n : 0) + 1, filename: src.name, size: main.sizeBytes, kind: made.kind, thumb: thumb?.id ?? null, thumb_size: thumb?.sizeBytes ?? 0,
-    duration: made.duration ?? null, width: made.width ?? null, height: made.height ?? null, fps: made.fps ?? null, playable: made.kind !== 'file' && made.kind !== 'pdf',
+    duration: made.duration ?? null, width: made.width ?? null, height: made.height ?? null, fps: made.fps ?? null, playable: !['file', 'pdf'].includes(made.kind) && !made.blind,
     source_size: made.copy ? src.size : null, saved_ext: made.ext ?? null, created_at: now,
   };
   try {

@@ -108,7 +108,7 @@ function Screen({ v, base, media, shown, drawing, setStrokes, strokes, toggle, p
   const onError = (e) => {
     if (tried.current || !e.target.currentTime) return setBroken(true);
     tried.current = true;
-    const t = e.target.currentTime; e.target.src = `${src}?r=1`; e.target.currentTime = t;
+    const t = e.target.currentTime; e.target.src = `${src}${src.includes('?') ? '&' : '?'}r=1`; e.target.currentTime = t;
   };
   const none = !v.playable || broken;
   return html`<div class="screen ${v.kind}" ref=${wrap}>

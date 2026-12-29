@@ -1,5 +1,5 @@
 // The sidebar and the places it leads to: search, notifications, settings and upload.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Status, bytes, ago, clock, plural, fail, toast, go, hosted, fileUrl, Logo, Wordmark, prefs, setPref } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Status, bytes, ago, clock, plural, fail, toast, go, hosted, fileUrl, Logo, Wordmark, prefs, setPref, account, claudeTags } from './ui.js';
 import { addTree } from './upload.js';
 
 const TINTS = ['#2fc87a', '#5aa9f8', '#f2a65a', '#c792ea', '#f2788f', '#4fc7c7', '#d9c24f'];
@@ -28,7 +28,7 @@ export function Sidebar({ path, me, newProject, search, pick }) {
     <div class="side-foot">
       ${me.edit && item('/trash', 'trash', 'Trash', kind === 'trash')}
       ${me.edit && html`<${Link} href="/settings" class="meter" title="Storage">${me.max ? html`<i><b style=${{ width: `${full}%` }}></b></i>` : ''}<small>${bytes(me.used)} ${me.max ? `of ${bytes(me.max)} used` : 'stored'}</small><//>`}
-      ${hosted && html`<div class="side-people"><claude-people></claude-people><claude-share hidden><button class="btn small"><${Icon} i="link" size="17" /><span>Share vault</span></button></claude-share></div>`}
+      ${claudeTags && html`<div class="side-people"><claude-people></claude-people><claude-share hidden><button class="btn small"><${Icon} i="link" size="17" /><span>Share vault</span></button></claude-share></div>`}
     </div></aside>`;
 }
 
@@ -100,15 +100,28 @@ export function Settings({ me, reloadMe, signOut }) {
   const saveName = async (e) => { e.preventDefault(); try { await api('/settings', { method: 'PATCH', body: { name } }); reloadMe(); toast('Name saved'); } catch (x) { fail(x); } };
   const keys = [['Search', ['/']], ['Play or pause', ['Space']], ['One frame back or forward', ['←', '→']], ['One second back or forward', ['Shift', '← →']], ['Back 5 seconds, pause, play faster', ['J', 'K', 'L']], ['Mute', ['M']], ['Full screen', ['F']], ['Write a comment', ['C']], ['Send a comment', ['Ctrl or ⌘', 'Enter']]];
   return html`<main class="page slim"><div class="page-head"><h1>Settings</h1></div>
-    <section class="panel"><h2>You</h2>${hosted ? html`<div class="set"><span class="who-am"><${Badge} name=${me.name || 'You'} round /><span><b>${me.name || 'You'}</b><small>${me.edit ? 'You manage this vault' : me.write ? 'You can comment and approve' : 'You can view this vault'}</small></span></span></div>`
-      : html`<form class="set" onSubmit=${saveName}><label class="field" for="my-name">Name clients see<input id="my-name" value=${name} maxlength="60" onInput=${(e) => setName(e.target.value)} /></label><button class="btn" disabled=${!name.trim() || name.trim() === me.name}>Save</button></form>`}</section>
+    <section class="panel"><h2>You</h2>${claudeTags ? html`<div class="set"><span class="who-am"><${Badge} name=${me.name || 'You'} round /><span><b>${me.name || 'You'}</b><small>${me.edit ? 'You manage this vault' : me.write ? 'You can comment and approve' : 'You can view this vault'}</small></span></span></div>`
+      : html`<form class="set" onSubmit=${saveName}><label class="field" for="my-name">${account ? 'Your name' : 'Name clients see'}<input id="my-name" value=${name} maxlength="60" onInput=${(e) => setName(e.target.value)} /></label><button class="btn" disabled=${!name.trim() || name.trim() === me.name}>Save</button></form>`}</section>
     ${me.edit && html`<section class="panel"><h2>Storage</h2><div class="set"><span><b>${bytes(me.used)}${me.max ? ` of ${bytes(me.max)}` : ''} used</b><small>${plural(me.files, 'file')}, including anything in the trash</small></span><${Link} href="/trash" class="btn">Open trash<//></div>${me.max && html`<div class="meter big"><i><b style=${{ width: `${full}%` }}></b></i></div>`}</section>`}
     <section class="panel"><h2>Display</h2><div class="set"><span><b>File size on screen</b><small>How big files look in projects</small></span><${Choice} label="File size on screen" value=${prefs().small ? 's' : 'l'} onPick=${(k) => setPref('small', k === 's')} options=${[['l', 'Large'], ['s', 'Small']]} /></div>
       <${Switch} k="rail" label="Narrow sidebar" note="Show icons only" /><${Switch} k="loop" label="Repeat videos" note="Start again when a video ends" /><${Switch} k="resolved" label="Show resolved comments" note="Keep finished comments in the list" />
       <small class="foot">These are remembered in this browser.</small></section>
-    ${hosted && html`<section class="panel"><h2>People</h2><div class="set"><span><b>Share this vault</b><small>Everyone you add can see every project in it</small></span><claude-share hidden><button class="btn">Share vault</button></claude-share></div></section>`}
+    ${claudeTags && html`<section class="panel"><h2>People</h2><div class="set"><span><b>Share this vault</b><small>Everyone you add can see every project in it</small></span><claude-share hidden><button class="btn">Share vault</button></claude-share></div></section>`}
+    ${account && html`<${Phone} /><${MyAccount} me=${me} signOut=${signOut} />`}
     ${!hosted && html`<section class="panel"><h2>Account</h2><div class="set"><span><b>Review links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div><div class="set"><span><b>Sign out</b><small>You'll need your password to come back</small></span><button class="btn" onClick=${signOut}>Sign out</button></div></section>`}
     <section class="panel keys"><h2>Keyboard shortcuts</h2>${keys.map(([what, k]) => html`<div class="set"><span>${what}</span><span>${k.map((x) => html`<kbd>${x}</kbd>`)}</span></div>`)}</section></main>`;
+}
+
+function Phone() {
+  const { done, ask, apple } = account.install;
+  return html`<section class="panel"><h2>On your phone and computer</h2><div class="set"><span><b>${done ? 'Green Vault is installed here' : 'Install Green Vault as an app'}</b><small>${done ? 'You are using the app right now' : ask ? 'Adds an icon and opens in its own window'
+    : apple ? 'In Safari, tap Share, then Add to Home Screen' : "In your browser's menu, choose Install app or Add to Home screen"}</small></span>${!done && ask && html`<button class="btn primary" onClick=${ask}>Install</button>`}</div></section>`;
+}
+function MyAccount({ me, signOut }) {
+  const [pw, setPw] = useState(''), [busy, setBusy] = useState(false);
+  const save = async (e) => { e.preventDefault(); setBusy(true); try { if (pw.length < 10) throw new Error('Use at least 10 characters for your password.'); await account.setPassword(pw); setPw(''); toast('Password changed'); } catch (x) { fail(x); } setBusy(false); };
+  return html`<section class="panel"><h2>Account</h2><div class="set"><span><b>${me.email}</b><small>The email you log in with</small></span><button class="btn" onClick=${signOut}>Log out</button></div>
+    <form class="set" onSubmit=${save}><label class="field" for="new-password">New password<input id="new-password" type="password" autocomplete="new-password" maxlength="72" value=${pw} onInput=${(e) => setPw(e.target.value)} /></label><button class="btn" disabled=${!pw || busy}>Change password</button></form></section>`;
 }
 
 // ---- upload from anywhere: files are chosen first, then where they go

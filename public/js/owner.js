@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account } from './ui.js';
 import { addFiles, addTree, readDrop, uploadDone, UploadTray } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -48,7 +48,7 @@ export function Owner({ path, me, reloadMe }) {
   else if (kind === 'p' && id) page = html`<${Library} key=${id} id=${id} folder=${folder || null} ...${ctx} />`;
   else if (kind === 'a' && id) page = html`<${Asset} id=${id} ...${ctx} />`;
   else if (kind === 'notifications') page = html`<${Notifications} reloadMe=${reloadMe} />`;
-  else if (kind === 'settings') page = html`<${Settings} me=${me} reloadMe=${reloadMe} signOut=${() => api('/logout', { method: 'POST' }).then(() => location.assign('/'), fail)} />`;
+  else if (kind === 'settings') page = html`<${Settings} me=${me} reloadMe=${reloadMe} signOut=${() => (account ? account.signOut() : api('/logout', { method: 'POST' }).then(() => location.assign('/'), fail))} />`;
   else if (kind === 'links' && !hosted) page = html`<${Links} ...${ctx} />`;
   else if (kind === 'trash' && me.edit) page = html`<${Trash} ...${ctx} />`;
   else page = html`<div class="state"><p>That page doesn't exist.</p><${Link} href="/" class="btn">Go home<//></div>`;
