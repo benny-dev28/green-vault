@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, Quick, opened, markOpened, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
 import { addFiles, addTree, readDrop, uploadDone, UploadTray, Arriving, uploading, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -76,16 +76,11 @@ const SORTS = { updated: 'Last updated', name: 'Name', newest: 'Newest' };
 const ORDER = { updated: (a, b) => b.updated_at - a.updated_at, name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }), newest: (a, b) => b.created_at - a.created_at };
 
 function Home({ setDialog, close, me, newProject, upload, search }) {
-  const { data, error, refresh } = useLoad(async () => ({ ...(await api('/projects')), recent: (await api(`/recent?also=${Object.keys(opened()).join(',')}`)).assets }), []);
-  const [over, zone] = useDrop(me.edit, upload), latest = useRef();
-  latest.current = refresh;
-  const pending = data?.recent.some((a) => ['queued', 'running'].includes(a.version.proc));
-  useEffect(() => { if (pending) { const t = setInterval(() => latest.current(), 4000); return () => clearInterval(t); } }, [pending]);
+  const { data, error, refresh } = useLoad(() => api('/projects'), []);
+  const [over, zone] = useDrop(me.edit, upload);
   if (!data) return html`<${Loading} error=${error} />`;
   const first = (me.name || '').split(' ')[0], hour = new Date().getHours();
   const hello = `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${first && !['You', 'Owner', 'Someone'].includes(first) ? `, ${first}` : ''}`;
-  // The last three files that were uploaded or opened, newest first.
-  const when = (a) => Math.max(a.updated_at, opened()[a.id] ?? 0), back = [...data.recent].sort((a, b) => when(b) - when(a)).slice(0, 3);
   const sort = SORTS[prefs().sort] ? prefs().sort : 'updated', list = !!prefs().list, projects = [...data.projects].sort(ORDER[sort]);
   const menu = (p) => me.edit && html`<${Menu} label=${`Options for ${p.name}`} items=${[
     { label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename project" label="Project name" value=${p.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/projects/${p.id}`, { name })} />`) },
@@ -95,8 +90,7 @@ function Home({ setDialog, close, me, newProject, upload, search }) {
     <div class="hello"><div><h1>${hello}</h1>${data.projects.length > 0 && html`<p>${[plural(projects.length, 'project'), plural(projects.reduce((n, p) => n + p.files, 0), 'file'), me.unseen > 0 && `${me.unseen} new from clients`].filter(Boolean).join(' · ')}</p>`}</div>
       ${data.projects.length > 0 && html`<button class="finder" onClick=${search}><${Icon} i="search" size="15" />Search your vault<kbd>/</kbd></button>${me.edit && html`<button class="btn primary" onClick=${newProject}><${Icon} i="plus" size="16" />New project</button>`}`}</div>
     ${!data.projects.length ? !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2><p>Projects will show up here once they're added.</p></div>` : html`<div class="blank drop"><${Logo} size="44" /><h2>Drop your first video here</h2><p>Or start with an empty project. A project holds the footage, cuts and files for one job.</p><button class="btn primary" onClick=${newProject}>New project</button></div>`
-    : html`${back.length > 0 && html`<section class="back"><div class="sub"><h2>Jump back in</h2></div><div class="grid quicks">${back.map((a) => html`<${Quick} key=${a.id} a=${a} />`)}</div></section>`}
-      <section><div class="sub"><h2>Projects</h2><span class="grow"></span>
+    : html`<section><div class="sub"><h2>Projects</h2><span class="grow"></span>
         <${Menu} label="Sort projects" cls="sorter" items=${Object.entries(SORTS).map(([k, label]) => ({ label, on: k === sort, run: () => setPref('sort', k) }))}><${Icon} i="sort" size="15" /><span>${SORTS[sort]}</span><//>
         <div class="choice mini-choice" role="group" aria-label="View">${[[false, 'grid', 'Grid'], [true, 'list', 'List']].map(([v, i, t]) => html`<button aria-pressed=${list === v} aria-label=${t} title=${t} onClick=${() => setPref('list', v)}><${Icon} i=${i} size="15" /></button>`)}</div></div>
       ${list ? html`<ul class="lines projects">${projects.map((p) => html`<li key=${p.id}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} /><span class="mini-art"><${Art} id=${p.id} /></span><b>${p.name}</b><small>${plural(p.files, 'file')}</small><small>${bytes(p.bytes)}</small><small>${ago(p.updated_at)}</small>${menu(p)}</li>`)}</ul>`
@@ -209,7 +203,6 @@ function Trash({ setDialog, close, reloadMe }) {
 }
 
 function Asset({ id, setDialog, close, me }) {
-  useEffect(() => { markOpened(id); }, [id]);
   const [back, setBack] = useState({ href: '/', label: 'projects' }), pick = useRef(), target = useRef();
   const owner = ({ a, v, refresh }) => {
     target.current = a;

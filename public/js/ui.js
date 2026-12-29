@@ -205,15 +205,6 @@ export function AssetCard({ a, base, href, menu, drag, note }) {
       <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
   </article>`;
 }
-// Remembers the last files opened in this browser.
-let trail = {};
-try { trail = JSON.parse(localStorage.getItem('opened')) || {}; } catch { /* storage is off */ }
-export const opened = () => trail;
-export function markOpened(id) {
-  trail = Object.fromEntries([[id, Date.now()], ...Object.entries(trail).filter(([k]) => k !== id)].slice(0, 8));
-  try { localStorage.setItem('opened', JSON.stringify(trail)); } catch { /* only lasts until the page closes */ }
-}
-
 // Cover art for projects and folders: the rings of a vault dial in a soft light. The same id always
 // gives the same picture.
 const SCENES = [['#123f34', '#2a9d74', '#9fe8c4'], ['#12384a', '#2c8b9c', '#a5e3e0'], ['#24432f', '#6a9f5c', '#d9e8a6'], ['#1b3350', '#4380ac', '#aad6ee'], ['#3a3428', '#a08a55', '#f0dfae'], ['#2b3345', '#6f86a8', '#c4d6ec']];
@@ -228,11 +219,3 @@ export function Tile({ id, name, foot, href, chips, clip, base = '', menu, cls =
     <div class="tile-foot"><div><h3 title=${name}>${name}</h3><p>${foot}</p></div>${menu}</div></article>`;
 }
 export const FolderCard = ({ f, href, menu, drop, base }) => html`<${Tile} cls="folder" id=${f.id} name=${f.name} foot=${[plural(f.items, 'item'), f.updated_at && ago(f.updated_at)].filter(Boolean).join(' · ')} clip=${f.clip} ...${{ href, menu, drop, base }} />`;
-
-// A slim card for getting back to a file quickly.
-export function Quick({ a }) {
-  const v = a.version, [over, hover] = usePeek(), at = opened()[a.id] ?? 0;
-  return html`<article class="card quick" ...${hover}><${Link} href="/a/${a.id}" class="card-link" aria-label=${a.name} />
-    <span class="thumb">${v.thumb && fileUrl('', 'thumb', v) ? html`<img src=${fileUrl('', 'thumb', v)} alt="" />` : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size="20" /></span>`}${over && v.kind === 'video' && v.playable && html`<${Peek} v=${v} />`}</span>
-    <span class="what"><b title=${a.name}>${a.name}</b><small>${at > a.updated_at ? 'Opened' : 'Uploaded'} ${ago(Math.max(at, a.updated_at))} · ${a.project}</small></span></article>`;
-}

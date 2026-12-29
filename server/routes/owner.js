@@ -52,10 +52,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   // Finding things. Anything in the trash, or inside something in the trash, is left out.
   const found = (rows, limit, look) => { const out = []; for (const x of rows) { try { out.push(look(x)); } catch { continue; } if (out.length === limit) break; } return out; };
   const withProject = (a) => { const live = model.asset(a.id); return { ...model.assetCard(live), project: model.project(live.project_id).name }; };
-  r.get('/recent', (req, res) => {
-    const also = String(req.query.also || '').split(',').slice(0, 10), assets = found(db.all('SELECT id FROM assets WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200'), 10, withProject);
-    res.json({ assets: [...assets, ...found(also.filter((id) => id && !assets.some((a) => a.id === id)).map((id) => ({ id })), 10, withProject)] });
-  });
+  r.get('/recent', (_req, res) => { res.json({ assets: found(db.all('SELECT id FROM assets WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200'), 10, withProject) }); });
   r.get('/search', (req, res) => {
     const like = `%${text(req.query.q, 'The search', 100).replace(/[\\%_]/g, '\\$&')}%`;
     const by = (table) => db.all(`SELECT * FROM ${table} WHERE deleted_at IS NULL AND name LIKE ? ESCAPE '\\' ORDER BY name COLLATE NOCASE LIMIT 200`, like);
