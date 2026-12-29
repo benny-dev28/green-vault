@@ -184,7 +184,7 @@ const routes = [
     return { id: p.id, name: p.name, created_at: p.created_at, pinned: !!p.pinned, look: p.look ?? null, updated_at: Math.max(p.created_at, ...fs.map((f) => f.updated_at)), shared: all('shares', (s) => s.project_id === p.id && !(s.expires_at < Date.now() && s.expires_at)).length > 0, files: fs.length, bytes: fs.reduce((s, f) => s + size(f), 0), cover: fs.map(latest).find((v) => v.thumb)?.thumb ?? null };
   }) })],
   ['POST /projects', (_, b) => { editor(); return save('projects', { id: newId(), name: title(b.name, 'The project name'), created_at: Date.now(), deleted_at: null }); }],
-  ['PATCH /projects/:', ([id], b) => { editor(); project(id); return patch('projects', id, { ...(b.name !== undefined && { name: title(b.name, 'The project name') }), ...(b.pinned !== undefined && { pinned: !!b.pinned }), ...(b.look !== undefined && { look: /^([0-7]|picture)$/.test(b.look) ? b.look : null }) }); }],
+  ['PATCH /projects/:', ([id], b) => { editor(); project(id); return patch('projects', id, { ...(b.name !== undefined && { name: title(b.name, 'The project name') }), ...(b.pinned !== undefined && { pinned: !!b.pinned }), ...(b.look !== undefined && { look: /^(picture|\d|\d?-(dial|lens|reel|leaf|cut|door))$/.test(b.look) ? b.look : null }) }); }],
   ['GET /projects/:/contents', ([id], _, q) => {
     const p = project(id), at = q.get('folder') || null;
     if (at && folder(at).project_id !== id) throw oops('Not found', 404);

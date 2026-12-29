@@ -79,8 +79,8 @@ test('projects, nested folders and moves', async () => {
   // A project can be pinned and given its own cover without touching its name.
   const seen = async () => (await owner('GET', '/api/projects')).json.projects.find((p) => p.id === project.id), before = await seen();
   assert.equal(before.pinned, false); assert.equal(before.look, null);
-  await owner('PATCH', `/api/projects/${project.id}`, { pinned: true, look: '3' });
-  assert.deepEqual([(await seen()).pinned, (await seen()).look, (await seen()).name], [true, '3', before.name]);
+  await owner('PATCH', `/api/projects/${project.id}`, { pinned: true, look: '3-reel' });
+  assert.deepEqual([(await seen()).pinned, (await seen()).look, (await seen()).name], [true, '3-reel', before.name]);
   await owner('PATCH', `/api/projects/${project.id}`, { pinned: false, look: '<b>' });
   assert.deepEqual([(await seen()).pinned, (await seen()).look], [false, null]);
   assert.equal((await owner('GET', `/api/projects/${project.id}/contents`)).json.folders[0].items, 1);
