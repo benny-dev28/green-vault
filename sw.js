@@ -1,6 +1,6 @@
 // Keeps the whole app (never your files) on the device, so it opens at once, even offline.
 // Each release has its own copy: a new one is fetched in full, then takes over together.
-const VERSION = 'b18e3eaaf043', FILES = ['./', 'config.js', 'style.css', 'icon.svg', 'manifest.webmanifest', 'icons/192.png', 'js/media.js', 'js/auth.js', 'js/backend.js', 'js/client.js', 'js/main.js', 'js/owner.js', 'js/platform.js', 'js/sidebar.js', 'js/ui.js', 'js/upload.js', 'js/viewer.js', 'vendor/preact.js', 'vendor/supabase.js', 'vendor/archivo.woff2'];
+const VERSION = 'c76686489613', FILES = ['./', 'config.js', 'style.css', 'icon.svg', 'manifest.webmanifest', 'icons/192.png', 'js/media.js', 'js/auth.js', 'js/backend.js', 'js/client.js', 'js/main.js', 'js/owner.js', 'js/platform.js', 'js/sidebar.js', 'js/ui.js', 'js/upload.js', 'js/viewer.js', 'vendor/preact.js', 'vendor/supabase.js', 'vendor/archivo.woff2'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
