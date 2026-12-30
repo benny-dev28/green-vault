@@ -9,29 +9,38 @@ export const isEmail = (s: unknown): s is string => typeof s === 'string' && s.l
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = (s: string) => { let t = ''; for (const b of enc.encode(s)) t += String.fromCharCode(b); return btoa(t); };
-const wrap = (s: string) => (s.match(/.{1,76}/g) || []).join('\r\n');
+// Ordinary letters stay readable on the way (quoted-printable), because spam filters distrust mail that is all code.
+const readable = (s: string) => s.replace(/\r\n/g, '\n').split('\n').map((text) => {
+  const bytes = enc.encode(text); let out = '', row = '';
+  bytes.forEach((b, i) => {
+    const plain = (b > 32 && b < 127 && b !== 61) || (b === 32 && i < bytes.length - 1), coded = `=${b.toString(16).toUpperCase().padStart(2, '0')}`;
+    if (row.length > 71) { out += `${row}=\r\n`; row = ''; }
+    row += plain && !(b === 46 && !row) ? String.fromCharCode(b) : coded; // a line may not start with a dot
+  });
+  return out + row;
+}).join('\r\n');
 const line = (s: string, max = 120) => s.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
-const header = (s: string) => `=?UTF-8?B?${b64(s)}?=`;
+const header = (s: string) => (/^[\x20-\x7e]*$/.test(s) && !s.includes('=?') ? s : `=?UTF-8?B?${b64(s)}?=`);
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export async function sendMail({ to, subject, heading, quote, text, button, href, foot }: Record<string, string>) {
   if (!mailReady()) throw new Error('mail is not set up');
   if (!isEmail(to) || !isEmail(USER)) throw new Error('bad address');
-  const plain = [heading, quote && `"${quote}"`, text, `${button}: ${href}`, foot].filter(Boolean).join('\n\n');
+  const plain = [heading, quote && `"${quote}"`, text, button && `${button}: ${href}`, foot].filter(Boolean).join('\n\n');
   const page = `<!doctype html><html><body style="margin:0;padding:28px 14px;background:#f2f5f3;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#16211b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="100%" style="max-width:520px;background:#fff;border-radius:14px" cellpadding="0" cellspacing="0"><tr><td style="padding:28px 30px 30px">
 <p style="margin:0 0 22px;font-size:16px;font-weight:700">Green <span style="color:#12824a">Vault</span></p>
 <h1 style="margin:0 0 14px;font-size:20px;line-height:1.35">${esc(heading)}</h1>
 ${quote ? `<p style="margin:0 0 16px;padding:12px 16px;background:#f2f5f3;border-radius:10px;font-size:16px;line-height:1.5;white-space:pre-wrap">${esc(quote)}</p>` : ''}
 ${text ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.5;color:#4d5a53">${esc(text)}</p>` : ''}
-<a href="${esc(href)}" style="display:inline-block;margin-top:6px;padding:12px 20px;background:#2fc87a;color:#06170d;border-radius:9px;font-size:15px;font-weight:600;text-decoration:none">${esc(button)}</a>
+${button ? `<a href="${esc(href)}" style="display:inline-block;margin-top:6px;padding:12px 20px;background:#2fc87a;color:#06170d;border-radius:9px;font-size:15px;font-weight:600;text-decoration:none">${esc(button)}</a>` : ''}
 </td></tr></table><p style="max-width:460px;margin:16px auto 0;font-size:12px;line-height:1.5;color:#77837c">${esc(foot || '')}</p></td></tr></table></body></html>`;
   const mark = crypto.randomUUID();
   const message = [
     `From: ${header('Green Vault')} <${USER}>`, `To: <${to}>`, `Subject: ${header(line(subject))}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`, `Message-ID: <${mark}@${USER.split('@')[1]}>`,
     'MIME-Version: 1.0', 'Auto-Submitted: auto-generated', `Content-Type: multipart/alternative; boundary="${mark}"`, '',
-    `--${mark}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(plain)),
-    `--${mark}`, 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(page)), `--${mark}--`, '',
+    `--${mark}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable', '', readable(plain),
+    `--${mark}`, 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable', '', readable(page), `--${mark}--`, '',
   ].join('\r\n');
 
   const c = await Deno.connectTls({ hostname: HOST, port: Number(PORT), ...(CA && { caCerts: [CA] }) });
@@ -54,7 +63,7 @@ ${text ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.5;color:#4d5a53
     await tell(`MAIL FROM:<${USER}>`, '250');
     await tell(`RCPT TO:<${to}>`, '25');
     await tell('DATA', '354');
-    await tell(message + '\r\n.', '250'); // base64 bodies never start a line with a dot
+    await tell(message + '\r\n.', '250');
     await tell('QUIT', '2').catch(() => {});
   } finally { clearTimeout(stop); try { c.close(); } catch { /* already closed */ } }
 }

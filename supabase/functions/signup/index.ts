@@ -53,8 +53,8 @@ Deno.serve(async (req) => {
     const code = String(link.email_otp ?? link.properties?.email_otp ?? '');
     if (!code) throw new Error('no code was made');
     await sendMail(action === 'start'
-      ? { to: email, subject: `${spaced(code)} is your Green Vault code`, heading: `Your code is ${spaced(code)}`, quote: '', text: `Hi ${name}, enter this code on the sign-up page to open your vault. It works for one hour.`, button: 'Open Green Vault', href: `${SITE}#signup`, foot: "If you didn't ask for this, you can ignore this email. No account is made without the code." }
-      : { to: email, subject: `${spaced(code)} is your Green Vault code`, heading: `Your code is ${spaced(code)}`, quote: '', text: 'Enter this code to choose a new password. It works for one hour.', button: 'Open Green Vault', href: SITE, foot: "If you didn't ask for this, you can ignore this email. Your password stays the same. Never share this code." });
+      ? { to: email, subject: `${spaced(code)} is your Green Vault code`, heading: `Your code is ${spaced(code)}`, quote: '', text: `Hi ${name}, enter this code on the sign-up page to open your vault. It works for one hour.`, button: '', href: '', foot: "If you didn't ask for this, you can ignore this email. No account is made without the code." }
+      : { to: email, subject: `${spaced(code)} is your Green Vault code`, heading: `Your code is ${spaced(code)}`, quote: '', text: 'Enter this code to choose a new password. It works for one hour.', button: '', href: '', foot: "If you didn't ask for this, you can ignore this email. Your password stays the same. Never share this code." });
     return say(200, { sent: true });
   } catch (e) {
     console.error('signup:', (e as Error).message);
