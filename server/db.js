@@ -56,6 +56,8 @@ ALTER TABLE projects ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE projects ADD COLUMN look TEXT;
 `, `
 ALTER TABLE projects ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
+`, `
+UPDATE assets SET status = 'none' WHERE status = 'review';
 `];
 
 export function openDb(dataDir) {

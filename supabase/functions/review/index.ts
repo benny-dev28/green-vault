@@ -190,19 +190,27 @@ async function answer(req: any, ip: string) {
     return fs.map((f) => {
       const v = last(f), d = decisions.get(f.id);
       return {
-        id: f.id, name: f.name, folder_id: f.folder_id, project_id: f.project_id, updated_at: f.updated_at, status: d && d.version === v.id ? d.status : 'review', comments: counts.get(v.id) ?? 0,
+        id: f.id, name: f.name, folder_id: f.folder_id, project_id: f.project_id, updated_at: f.updated_at, status: d && d.version === v.id && ['approved', 'changes'].includes(d.status) ? d.status : 'review', comments: counts.get(v.id) ?? 0,
         version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, silent: v.silent, blob: v.blob, clip: v.clip, draft: v.draft, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(blobOf(v)), thumb_url: v.thumb && url.get(v.thumb), clip_url: v.clip && url.get(v.clip) },
       };
     });
   }
 
+  // Up to three things to picture a folder by, all of them inside what was shared.
+  const folderCard = async (f: any) => {
+    const mine = inside(f.id), subs = folderRows.filter((x) => x.parent_id === f.id && !x.deleted_at).length;
+    const faces = [...mine].sort((a, b) => Number(!!last(b).thumb) - Number(!!last(a).thumb) || b.updated_at - a.updated_at).slice(0, 3).map(last), pics = faces.map((v) => v.thumb).filter(Boolean);
+    const signed = pics.length ? await call('/storage/v1/object/sign/vault', { method: 'POST', body: JSON.stringify({ expiresIn: HOURS * 3600, paths: pics.map((x) => `${owner}/${x}`) }) }) : [];
+    const link = (v: any) => { const u = v.thumb && signed[pics.indexOf(v.thumb)]?.signedURL; return u && `/storage/v1${u}`; };
+    return { id: f.id, name: f.name, parent_id: f.parent_id, items: mine.length + subs, peek: [...faces.map((v) => ({ kind: v.kind, version: { id: v.id, thumb: v.thumb, thumb_url: link(v) } })), ...Array(subs).fill({ kind: 'folder' })].slice(0, 3) };
+  };
   const contents = async (at: any) => {
     if (share.asset_id) return { crumbs: [], folders: [], assets: await cards([...files.values()]) };
     if (at && (!folders.has(at) || !reach(at))) throw gone();
     const up = chain(at).reverse(), crumbs = up.slice(share.folder_id ? up.findIndex((f) => f.id === share.folder_id) + 1 : 0);
     return {
       crumbs: crumbs.map((f) => ({ id: f.id, name: f.name })), assets: await cards(inside(at)),
-      folders: folderRows.filter((f) => (f.parent_id ?? null) === at && !f.deleted_at).sort(byName).map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id, items: inside(f.id).length + folderRows.filter((x) => x.parent_id === f.id && !x.deleted_at).length })),
+      folders: await Promise.all(folderRows.filter((f) => (f.parent_id ?? null) === at && !f.deleted_at).sort(byName).map(folderCard)),
     };
   };
   const detail = async (f: any) => { const [card] = await cards([f]); return { ...card, versions: [card.version], siblings: share.asset_id ? [f.id] : inside(f.folder_id ?? null).map((x) => x.id) }; };

@@ -169,6 +169,14 @@ test('a client link reaches only what was shared', async () => {
   assert.equal((await guest('POST', `${b}/assets/${clip}/decision`, { status: 'approved', name: 'Mara' })).status, 200);
   assert.equal((await owner('GET', `/api/assets/${clip}`)).json.status, 'approved');
   assert.equal((await owner('GET', '/api/me')).json.unseen, 2);
+  // Statuses are the owner's own; clients only ever see their verdicts. Folders say what they hold.
+  await owner('PATCH', `/api/assets/${clip}`, { status: 'overdue' });
+  assert.equal((await owner('GET', `/api/assets/${clip}`)).json.status, 'overdue');
+  assert.equal((await guest('GET', `${b}/contents`)).json.assets.find((x) => x.id === clip)?.status ?? 'review', 'review', 'clients never see a private status');
+  assert.equal((await owner('PATCH', `/api/assets/${clip}`, { status: 'nonsense' })).status, 400);
+  await owner('PATCH', `/api/assets/${clip}`, { status: 'approved' });
+  const flat = (await owner('GET', `/api/projects/${project.id}/contents`)).json, deep = (await owner('GET', `/api/projects/${project.id}/contents?deep=1`)).json;
+  assert.ok(deep.assets.length >= flat.assets.length && deep.assets.every((x) => x.bytes > 0)); assert.ok(flat.folders.every((f) => Array.isArray(f.peek) && f.peek.length <= 3 && f.bytes >= 0));
   const set = (b) => owner('PATCH', `/api/projects/${project.id}`, b);
   await set({ muted: true }); assert.equal((await owner('GET', '/api/me')).json.unseen, 0, 'a muted project stays quiet'); await set({ muted: false });
   await set({ restricted: true });
@@ -187,7 +195,7 @@ test('new versions replace what clients see', async () => {
   const old = (await owner('GET', `/api/assets/${clip}`)).json.version;
   await upload(`${dir}/clip.mp4`, { project_id: project.id, folder_id: sub.id, asset_id: clip });
   const a = (await owner('GET', `/api/assets/${clip}`)).json;
-  assert.equal(a.versions.length, 2); assert.equal(a.status, 'review');
+  assert.equal(a.versions.length, 2); assert.equal(a.status, 'review', 'a new version needs a new look');
   await guest('GET', b);
   assert.equal((await guest('GET', `${b}/media/${old.id}`)).status, 404);
   assert.ok((await guest.fetch(`${b}/media/${a.version.id}`)).ok);

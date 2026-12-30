@@ -1,7 +1,9 @@
 // Rules shared by the owner's side and the client's side.
 import { bad, missing, newId, inlineType, disposition, text } from './lib.js';
 
-export const STATUSES = ['review', 'changes', 'approved'];
+// One status per file. Clients can only set the verdicts, and see nothing of the others.
+export const VERDICTS = ['approved', 'changes'];
+export const STATUSES = ['none', 'pending', 'progress', 'review', ...VERDICTS, 'done', 'hold', 'overdue'];
 
 export function model({ db, storage, ownerName }) {
   const m = {
@@ -43,20 +45,29 @@ export function model({ db, storage, ownerName }) {
     assetCard(a, forClient) {
       const v = m.latest(a.id);
       return {
-        id: a.id, name: a.name, status: a.status, folder_id: a.folder_id, project_id: a.project_id, updated_at: a.updated_at,
+        id: a.id, name: a.name, status: forClient && !VERDICTS.includes(a.status) ? 'review' : a.status, folder_id: a.folder_id, project_id: a.project_id, updated_at: a.updated_at,
         version: m.versionJson(v),
         comments: v ? db.get(`SELECT count(*) c FROM comments WHERE version_id = ? AND resolved_at IS NULL AND parent_id IS NULL ${forClient ? 'AND internal = 0' : ''}`, v.id).c : 0,
       };
     },
-    contents(projectId, folderId, forClient) {
+    // What shows on a folder: how much is in it, and up to three things to picture it by.
+    folderCard(f, forClient) {
+      const files = db.all('SELECT * FROM assets WHERE folder_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC', f.id).map((a) => m.versionJson(m.latest(a.id))), subs = db.all('SELECT id FROM folders WHERE parent_id = ? AND deleted_at IS NULL', f.id);
+      const whole = db.get(`WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT x.id FROM folders x JOIN t ON x.parent_id = t.id WHERE x.deleted_at IS NULL)
+        SELECT max(a.updated_at) t, coalesce(sum(v.size + v.extra_size), 0) b FROM assets a JOIN versions v ON v.asset_id = a.id WHERE a.folder_id IN t AND a.deleted_at IS NULL`, f.id);
+      return {
+        id: f.id, name: f.name, parent_id: f.parent_id, updated_at: Math.max(f.created_at, whole.t ?? 0), items: files.length + subs.length, ...(!forClient && { bytes: whole.b }),
+        peek: [...files.sort((a, b) => b.thumb - a.thumb).map((version) => ({ kind: version.kind, version })), ...subs.map(() => ({ kind: 'folder' }))].slice(0, 3),
+      };
+    },
+    contents(projectId, folderId, forClient, deep) {
       const folders = db.all('SELECT * FROM folders WHERE project_id = ? AND parent_id IS ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', projectId, folderId);
       return {
-        folders: folders.map((f) => ({
-          id: f.id, name: f.name, parent_id: f.parent_id, updated_at: Math.max(f.created_at, db.get('SELECT max(updated_at) t FROM assets WHERE folder_id = ? AND deleted_at IS NULL', f.id).t ?? 0),
-          items: db.get('SELECT (SELECT count(*) FROM assets WHERE folder_id = @id AND deleted_at IS NULL) + (SELECT count(*) FROM folders WHERE parent_id = @id AND deleted_at IS NULL) c', { id: f.id }).c,
-        })),
-        assets: db.all('SELECT * FROM assets WHERE project_id = ? AND folder_id IS ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', projectId, folderId)
-          .map((a) => m.assetCard(a, forClient)),
+        folders: folders.map((f) => m.folderCard(f, forClient)),
+        assets: (deep ? db.all(`WITH RECURSIVE t(id) AS (SELECT id FROM folders WHERE project_id = @p AND parent_id IS @f AND deleted_at IS NULL UNION SELECT x.id FROM folders x JOIN t ON x.parent_id = t.id WHERE x.deleted_at IS NULL)
+            SELECT * FROM assets WHERE project_id = @p AND (folder_id IS @f OR folder_id IN t) AND deleted_at IS NULL ORDER BY name COLLATE NOCASE`, { p: projectId, f: folderId })
+          : db.all('SELECT * FROM assets WHERE project_id = ? AND folder_id IS ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', projectId, folderId))
+          .map((a) => ({ ...m.assetCard(a, forClient), ...(!forClient && { bytes: db.get('SELECT coalesce(sum(size + extra_size), 0) b FROM versions WHERE asset_id = ?', a.id).b, where: a.folder_id === folderId ? null : db.get('SELECT name FROM folders WHERE id = ?', a.folder_id).name }) })),
       };
     },
     comments(versionId, { client } = {}) {

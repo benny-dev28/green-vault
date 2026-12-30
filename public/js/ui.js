@@ -54,8 +54,10 @@ export function timecode(t, fps) {
   return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}:${two(f % base)}`;
 }
 export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-export const STATUS = { review: 'Needs review', changes: 'Changes requested', approved: 'Approved' };
-export const Status = ({ s }) => html`<span class="status ${s}">${STATUS[s]}</span>`;
+export const STATUS = { pending: 'Pending', progress: 'In progress', review: 'Needs review', changes: 'Changes requested', approved: 'Approved', done: 'Completed', hold: 'On hold', overdue: 'Overdue', none: 'No status' };
+export const Status = ({ s }) => html`<span class="status s-${s}">${STATUS[s]}</span>`;
+// The menu every file's status is set from. `now` is the current one, if there is just one.
+export const statusItems = (now, run) => Object.entries(STATUS).map(([k, label]) => ({ dot: k, label: k === 'none' ? 'Clear status' : label, on: k === now && k !== 'none', line: k === 'none', run: () => run(k) }));
 
 // ---- small choices remembered in this browser
 let saved = { rail: true };
@@ -84,6 +86,7 @@ const P = {
   file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
   audio: '<path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/>',
   up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', down: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  fold: '<path d="M6 9.5l6 6 6-6"/>', view: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', board: '<rect x="4" y="4" width="4.6" height="16" rx="1.5"/><rect x="10" y="4" width="4.6" height="10" rx="1.5"/><rect x="16" y="4" width="4.6" height="13" rx="1.5"/>', addfolder: '<path d="M20 11V9.5a2 2 0 0 0-2-2h-7L9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M18 14v7M14.5 17.5h7"/>', tag: '<circle cx="12" cy="12" r="8"/><path d="M8.5 12.2l2.400 2.400 4.600-4.900"/>',
   copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/>', archive: '<path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/>', image: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4.5 16.5l4.5-4 3.5 3 3-2.5 4 3.5M15.5 9.5h.01"/>', move: '<path d="M4 12h15M13 6l6 6-6 6"/>',
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v5"/>',
   link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
@@ -139,7 +142,7 @@ export function Confirm({ title, children, action, onYes, onClose }) {
     <button class="btn danger" disabled=${busy} onClick=${async () => { setBusy(true); try { await onYes(); } catch (e) { fail(e); } onClose(); }}>${action}</button></footer><//>`;
 }
 // Opens a menu upwards when the screen's edge, the phone's bottom bar or the upload box is in the way below.
-function place(el) {
+export function place(el) {
   if (!el || el.closest('.side, .controls')) return;
   const by = el.parentElement.getBoundingClientRect(), left = by.right - el.offsetWidth, tall = el.offsetHeight + 8;
   const floor = Math.min(innerHeight, ...[...document.querySelectorAll('.tray, .side')].map((x) => x.getBoundingClientRect()).filter((r) => r.top > by.bottom && r.left < by.right && r.right > left).map((r) => r.top));
@@ -158,7 +161,7 @@ export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn', 
   }, [open]);
   return html`<div class="menu" ref=${ref}>
     <button class=${cls} aria-label=${label} aria-expanded=${open} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); set(!open); }}>${children || html`<${Icon} i=${icon} />`}</button>
-    ${open && html`<div class="menu-list" ref=${place}>${head && html`<p class="menu-head">${head}</p>`}${items.filter(Boolean).map((it) => html`${it.line && html`<hr />`}<button class=${it.danger ? 'danger' : ''} role=${it.flip ? 'switch' : undefined} aria-checked=${it.flip ? !!it.on : undefined} onClick=${(e) => { e.stopPropagation(); if (!it.flip) set(false); it.run(); }}>${it.icon && html`<${Icon} i=${it.icon} size="17" />`}<span>${it.label}</span>${it.flip ? html`<i class="flip"></i>` : it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
+    ${open && html`<div class="menu-list" ref=${place}>${head && html`<p class="menu-head">${head}</p>`}${items.filter(Boolean).map((it) => html`${it.line && html`<hr />`}<button class=${it.danger ? 'danger' : ''} role=${it.flip ? 'switch' : undefined} aria-checked=${it.flip ? !!it.on : undefined} onClick=${(e) => { e.stopPropagation(); if (!it.flip) set(false); it.run(); }}>${it.icon && html`<${Icon} i=${it.icon} size="17" />`}${it.dot && html`<i class="sdot s-${it.dot}"></i>`}<span>${it.label}</span>${it.flip ? html`<i class="flip"></i>` : it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
   </div>`;
 }
 
@@ -197,20 +200,23 @@ export function Peek({ v, base = '' }) {
     onTimeUpdate=${(e) => { if (!v.clip && e.target.currentTime > from + 3) e.target.currentTime = from; }} />${ready && html`<i class="peek-bar"></i>`}`;
 }
 
-export function AssetCard({ a, base, href, menu, drag, note }) {
-  const v = a.version, [over, hover] = usePeek();
-  return html`<article class="card asset" ...${drag} ...${hover}>
-    <${Link} href=${href} class="card-link" aria-label=${a.name} />
-    <div class="thumb">${v.thumb && fileUrl(base, 'thumb', v) ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />`
-      : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size="34" /></span>`}
-      ${over && v.kind === 'video' && v.playable && html`<${Peek} v=${v} base=${base} />`}
+const dayOf = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(new Date(t).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+export const factsOf = (a) => [a.where, dayOf(a.version.created_at), bytes(a.bytes ?? a.version.size)].filter(Boolean).join(' · ');
+export const Tick = ({ on, set, label }) => html`<label class="tick" title=${label}><input type="checkbox" checked=${on} aria-label=${label} onClick=${(e) => { e.stopPropagation(); set(e.target.checked, e.shiftKey); }} /></label>`;
+export const Picture = ({ v, base, size = 34, children }) => html`<div class="thumb">${v.thumb && fileUrl(base, 'thumb', v) ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size=${size} /></span>`}${children}</div>`;
+// A file. The owner's pages add a tick box, a status and a menu; clients see their own verdict on it.
+export function AssetCard({ a, base, href, menu, drag, tick, stat, view = {} }) {
+  const v = a.version, [over, hover] = usePeek(), verdict = !stat && ['approved', 'changes'].includes(a.status);
+  return html`<article class="card asset ${tick?.on ? 'picked' : ''}" ...${drag} ...${hover}>
+    <${Link} href=${href} class="card-link" aria-label=${a.name} />${tick && html`<${Tick} ...${tick} />`}
+    <${Picture} v=${v} base=${base}>${over && view.play !== false && v.kind === 'video' && v.playable && html`<${Peek} v=${v} base=${base} />`}
       ${v.duration ? html`<span class="dur">${clock(v.duration)}</span>` : ''}
-      ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}${v.draft && html`<span class="draft" title="Ready to watch and share. The full-quality file replaces this copy when its upload finishes.">Quick copy</span>`}</div>
+      ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}${v.draft && html`<span class="draft" title="Ready to watch and share. The full-quality file replaces this copy when its upload finishes.">Quick copy</span>`}<//>
     <div class="card-body"><h3 title=${a.name}>${a.name}</h3>${menu}
-      <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
+      ${(view.info !== false || a.comments > 0) && html`<p>${verdict ? html`<${Status} s=${a.status} />` : html`<span class="note-line">${view.info !== false && factsOf(a)}</span>`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p>`}</div>${stat}
   </article>`;
 }
-// Cover art for projects and folders: [file, name, the shade behind the title].
+// Cover art for projects: [file, name, the shade behind the title].
 export const COVERS = [['glass', 'Glass folder', '#07382a'], ['photos', 'Photos', '#0b4a2c'], ['play', 'Play', '#0a1a13'], ['silk', 'Golden silk', '#6b4606']];
 const coverFile = (name) => new URL(`../covers/${name}.webp`, import.meta.url).href;
 export const coverOf = (key) => { const i = COVERS.findIndex(([k]) => k === key); return i < 0 ? null : i; };
@@ -240,4 +246,7 @@ export const Cover = ({ id, look, picture, name, sub, chips }) => html`<div clas
       <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>`;
 export const Tile = ({ foot, href, menu, cls = '', drop, ...cover }) => html`<article class="card tile ${cls}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${cover.name} />
     <${Cover} ...${cover} /><div class="tile-foot"><span>${foot}</span>${menu}</div></article>`;
-export const FolderCard = ({ f, look, href, menu, drop }) => html`<${Tile} cls="folder" id=${f.id} look=${look} name=${f.name} sub=${plural(f.items, 'item')} foot=${f.updated_at ? `Updated ${ago(f.updated_at)}` : 'Folder'} chips=${[['folder', 'Folder']]} ...${{ href, menu, drop }} />`;
+// A folder inside a project, like one on a computer, with a look at what it holds. Only projects have cover art.
+export const FolderCard = ({ f, href, menu, drop, base = '', tick }) => html`<article class="card folder ${tick?.on ? 'picked' : ''}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${f.name} />${tick && html`<${Tick} ...${tick} />`}
+    <div class="peeks n${f.peek?.length || 0}">${f.peek?.length ? f.peek.map((x, i) => (x.version ? html`<${Picture} key=${i} v=${x.version} base=${base} size="20" />` : html`<div class="thumb" key=${i}><span class="ph"><${Icon} i="folder" size="22" /></span></div>`)) : html`<div class="thumb"><span class="ph"><${Icon} i="folder" size="30" /></span></div>`}</div>
+    <div class="card-body"><h3 title=${f.name}>${f.name}</h3>${menu}<p><span class="note-line">${[f.items ? plural(f.items, 'item') : 'Empty', f.bytes > 0 && bytes(f.bytes)].filter(Boolean).join(' · ')}</span></p></div></article>`;

@@ -83,7 +83,9 @@ const file = (id) => { const f = need('files', id); if (!alive(f, f.folder_id)) 
 const title = (v, label) => { const s = String(v ?? '').trim(); if (!s) throw oops(`${label} can't be empty.`); if (s.length > 200) throw oops(`${label} is too long (200 characters at most).`); return s; };
 const editor = () => { if (!can.edit) throw oops('Only an editor of this vault can do that.', 403); };
 const latest = (f) => f.versions[f.versions.length - 1];
-const status = (f) => { const d = mem.decisions.get(f.id); return d && d.version === latest(f).id ? d.status : 'review'; };
+// One status per file. Clients can only set the first two, and those lapse when a newer version arrives.
+const VERDICTS = ['approved', 'changes'], STATUSES = ['none', 'pending', 'progress', 'review', ...VERDICTS, 'done', 'hold', 'overdue'];
+const status = (f) => { const d = mem.decisions.get(f.id); return !d ? 'none' : VERDICTS.includes(d.status) && d.version !== latest(f).id ? 'review' : d.status; };
 const notes = (versionId) => [...all('comments', (c) => c.version_id === versionId), ...all('mine', (c) => c.version_id === versionId).map((c) => ({ ...c, internal: true }))];
 
 const versionJson = (v) => ({ ...v, proc: 'done' });
@@ -95,6 +97,13 @@ const withProject = (f) => ({ ...card(f), project: mem.projects.get(f.project_id
 const crumbs = (id) => chain(id).reverse().map(({ id: i, name }) => ({ id: i, name }));
 const inside = (projectId, folderId) => all('files', (f) => f.project_id === projectId && (f.folder_id ?? null) === folderId && !f.deleted_at).sort(byName);
 const blobOf = (v) => v.blob ?? v.id; // the full-quality file, once it has replaced the quick copy
+// What shows on a folder: how much is in it, and up to three things to picture it by.
+const under = (id) => [id, ...all('folders', (x) => x.parent_id === id && !x.deleted_at).flatMap((x) => under(x.id))];
+function folderCard(f) {
+  const files = inside(f.project_id, f.id), subs = all('folders', (x) => x.parent_id === f.id && !x.deleted_at), deep = new Set(under(f.id)), whole = all('files', (x) => deep.has(x.folder_id) && !x.deleted_at);
+  const faces = [...files].sort((a, b) => !!latest(b).thumb - !!latest(a).thumb || b.updated_at - a.updated_at).map((x) => ({ kind: latest(x).kind, version: versionJson(latest(x)) }));
+  return { id: f.id, name: f.name, parent_id: f.parent_id, updated_at: Math.max(f.created_at, ...whole.map((x) => x.updated_at)), items: files.length + subs.length, bytes: whole.reduce((n, x) => n + size(x), 0), peek: [...faces, ...subs.map(() => ({ kind: 'folder' }))].slice(0, 3) };
+}
 const size = (f) => f.versions.reduce((s, v) => s + v.size + (v.thumb_size || 0) + (v.clip_size || 0) + (v.quick_size || 0), 0);
 
 async function people(ids) {
@@ -146,7 +155,7 @@ function events() {
     const ids = f.versions.map((v) => v.id);
     for (const c of mem.comments.values()) if (ids.includes(c.version_id)) add('comment', c.by, c.created_at, c.body.slice(0, 200), c.author);
     const d = mem.decisions.get(f.id);
-    if (d && d.status !== 'review') add(d.status, d.by, d.at, null, d.author);
+    if (d && VERDICTS.includes(d.status)) add(d.status, d.by, d.at, null, d.author);
   }
   return out.sort((a, b) => b.created_at - a.created_at).slice(0, 60);
 }
@@ -208,9 +217,9 @@ const routes = [
     if (at && folder(at).project_id !== id) throw oops('Not found', 404);
     return {
       project: projectInfo(p), crumbs: crumbs(at),
-      folders: all('folders', (f) => f.project_id === id && (f.parent_id ?? null) === at && !f.deleted_at).sort(byName)
-        .map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id, updated_at: Math.max(f.created_at, ...inside(id, f.id).map((x) => x.updated_at)), items: inside(id, f.id).length + all('folders', (x) => x.parent_id === f.id && !x.deleted_at).length })),
-      assets: inside(id, at).map(card),
+      folders: all('folders', (f) => f.project_id === id && (f.parent_id ?? null) === at && !f.deleted_at).sort(byName).map(folderCard),
+      // With deep=1, everything in the folders below as well, each saying where it is.
+      assets: (q.get('deep') ? all('files', (f) => f.project_id === id && !f.deleted_at && alive(f, f.folder_id) && (!at || chain(f.folder_id).some((x) => x.id === at))).sort(byName) : inside(id, at)).map((f) => ({ ...card(f), bytes: size(f), where: (f.folder_id ?? null) === at ? null : chain(f.folder_id)[0].name })),
     };
   }],
   ['GET /projects/:/tree', ([id]) => ({ folders: all('folders', (f) => f.project_id === id && !f.deleted_at).sort(byName) })],
@@ -304,7 +313,7 @@ const routes = [
 
 // A decision belongs to the version it was made on, so a new version goes back to "Needs review".
 function decide(f, s) {
-  if (!['review', 'changes', 'approved'].includes(s)) throw oops('Unknown status.');
+  if (!STATUSES.includes(s)) throw oops('Unknown status.');
   return save('decisions', { id: f.id, status: s, version: latest(f).id, by: uid, at: Date.now() });
 }
 

@@ -57,6 +57,7 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
   return html`<div class="room">
     <header class="room-bar">
       <${Link} href=${back.href} class="icon-btn" aria-label=${`Back to ${back.label}`}><${Icon} i="back" /><//>
+      ${back.trail && html`<nav class="trail in-room" aria-label="Where you are">${back.trail.slice(back.trail.length > 4 ? -3 : 0).map((t) => html`<${Link} key=${t.href} href=${t.href} class="step" title=${t.name}>${t.name}<//><span class="slash">/</span>`)}</nav>`}
       <h1 title=${a.name}>${a.name}</h1>
       ${a.versions.length > 1 && html`<${Menu} label="Choose version" cls="btn small" items=${a.versions.map((x) => ({ label: `Version ${x.n}, ${ago(x.created_at)}`, on: x.id === v.id, run: () => setVid(x.id) }))}>Version ${v.n}<//>`}
       <nav class="step" aria-label="Files">
@@ -233,14 +234,15 @@ function Composer({ v, base, perms, timed, time, media, input, drawing, setDrawi
 
 function Decision({ a, base, perms, refresh }) {
   const [ask, setAsk] = useState(null), [name, setName] = useState(saved('name'));
-  if (!perms.approve) return html`<${Status} s=${a.status} />`;
+  const verdict = ['approved', 'changes'].includes(a.status);
+  if (!perms.approve) return verdict && html`<${Status} s=${a.status} />`;
   const decide = async (status) => {
     const who = name.trim() || saved('name') || (perms.known && 'me'); // they may have given it in the comment box since
     if (!who) return setAsk(status);
     try { await api(`${base}/assets/${a.id}/decision`, { method: 'POST', body: { status, name: who } }); setAsk(null); refresh(); toast(status === 'approved' ? 'Approved' : 'Changes requested'); } catch (e) { fail(e); }
   };
   if (ask) return html`<form class="ask" onSubmit=${(e) => { e.preventDefault(); decide(ask); }}><${NameField} ...${{ name, setName }} /><button class="btn small primary" disabled=${!name.trim()}>${ask === 'approved' ? 'Approve' : 'Request changes'}</button></form>`;
-  return html`${a.status !== 'review' && html`<${Status} s=${a.status} />`}
+  return html`${verdict && html`<${Status} s=${a.status} />`}
     ${a.status !== 'changes' && html`<button class="btn small" onClick=${() => decide('changes')}>Request changes</button>`}
     ${a.status !== 'approved' && html`<button class="btn small primary" onClick=${() => decide('approved')}><${Icon} i="check" size="17" />Approve</button>`}`;
 }

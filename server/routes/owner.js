@@ -107,7 +107,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
     const p = model.project(req.params.id);
     const f = req.query.folder ? model.folder(String(req.query.folder)) : null;
     if (f && f.project_id !== p.id) throw missing();
-    res.json({ project: projectInfo(p), crumbs: f ? model.folderChain(f.id).reverse().map(({ id, name }) => ({ id, name })) : [], ...model.contents(p.id, f?.id ?? null) });
+    res.json({ project: projectInfo(p), crumbs: f ? model.folderChain(f.id).reverse().map(({ id, name }) => ({ id, name })) : [], ...model.contents(p.id, f?.id ?? null, false, !!req.query.deep) });
   });
   r.get('/projects/:id/tree', (req, res) => {
     model.project(req.params.id);
@@ -244,10 +244,10 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
       const now = Date.now();
       const assetId = db.tx(() => {
         let id = u.asset_id;
-        if (id) db.run("UPDATE assets SET status = 'review', updated_at = ? WHERE id = ?", now, id);
+        if (id) db.run("UPDATE assets SET status = CASE WHEN status IN ('approved', 'changes') THEN 'review' ELSE status END, updated_at = ? WHERE id = ?", now, id);
         else {
           id = newId();
-          db.insert('assets', { id, project_id: u.project_id, folder_id: u.folder_id, name: u.filename, status: 'review', created_at: now, updated_at: now, deleted_at: null });
+          db.insert('assets', { id, project_id: u.project_id, folder_id: u.folder_id, name: u.filename, status: 'none', created_at: now, updated_at: now, deleted_at: null });
         }
         db.insert('versions', { id: newId(), asset_id: id, n: (model.latest(id)?.n ?? 0) + 1, filename: u.filename, size: u.size, kind: kindOf(u.filename), key: u.key, created_at: now });
         db.run('DELETE FROM uploads WHERE id = ?', u.id);
