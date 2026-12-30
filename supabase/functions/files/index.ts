@@ -1,5 +1,5 @@
 // Hands signed-in people links to their own files in the big storage, and keeps count so nobody uses more than their share.
-import { bigReady, download, isBig, link, remove, sizeOf, watch } from '../_shared/files.ts';
+import { bigReady, download, hasKeys, isBig, link, remove, setUp, sizeOf, watch } from '../_shared/files.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -27,8 +27,15 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return say(405, { error: 'Not allowed' });
   try {
-    if (!bigReady()) return say(200, { ready: false });
-    const [who, b] = await Promise.all([fetch(`${URL_}/auth/v1/user`, { headers: { apikey: SECRET, Authorization: req.headers.get('authorization') || '' } }), req.json().catch(() => ({}))]);
+    const b = await req.json().catch(() => ({}));
+    if (!(await bigReady())) {
+      // Freshly added keys are tried out once somebody asks. Until they work, files keep going where they went before.
+      if (!hasKeys() || !(await rpc('review_allow', { key: 'files:setup', most: 20, seconds: 3600 }))) return say(200, { ready: false });
+      const tried = await setUp();
+      if (!tried.works) return say(200, { ready: false, step: tried.step });
+    }
+    if (b.action === 'status') return say(200, { ready: true });
+    const who = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: SECRET, Authorization: req.headers.get('authorization') || '' } });
     if (!who.ok) return say(401, { error: 'Please log in again.' });
     const me = (await who.json()).id, at = (id: string) => `${me}/${id}`; // everything below stays inside this person's own folder
     if (b.action === 'room') return say(200, { ready: true, ...await rpc('blob_space', { who: me }) });

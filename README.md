@@ -118,13 +118,9 @@ Big videos upload in two steps: a light 540p copy first, so they can be watched 
 
 On Supabase's free plan each file can be up to 50 MB and the vault about 1 GB.
 
-**More room** (optional): new files can go to a private Cloudflare R2 bucket named `green-vault` instead. Give the Supabase project three secrets: `R2_URL` (the S3 endpoint), `R2_KEY` and `R2_SECRET` (an R2 API token with Object Read & Write on that bucket). In the bucket's CORS policy, allow the site's address to `GET`, `HEAD` and `PUT` with any header:
+**More room** (optional): new files can go to a private Backblaze B2 bucket instead. In a Backblaze account used only for this, create an application key with Read and Write access to all buckets, then give the Supabase project two secrets: `B2_KEY_ID` and `B2_KEY`. (A key for a single bucket isn't allowed to set the rules below.) The rest happens by itself the next time someone opens the site: the function makes a private bucket whose name starts with `green-vault`, lets the website's address use it, makes deleted files really go after a day, and tries it out. `{"action":"status"}` sent to the `files` function says whether it worked, or which step didn't.
 
-```json
-[{"AllowedOrigins":["https://greenvault27.github.io"],"AllowedMethods":["GET","HEAD","PUT"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]
-```
-
-`supabase/functions/files` signs a link for each file and counts its size first, so the total stays under `big_whole` in `private.settings` (9.5 GB, a little below what R2 gives for free). `big_room` is each account's share and `big_others` what everyone besides the first account gets together. Files stored before the bucket was added stay where they are and keep working. Take care not to remove the secrets afterwards.
+`supabase/functions/files` signs a link for each file and counts its size first, so the total stays under `big_whole` in `private.settings` (9.5 GB, a little below what Backblaze gives for free). `big_room` is each account's share and `big_others` what everyone besides the first account gets together. Files stored before the bucket was added stay where they are and keep working. Take care not to remove the secrets afterwards.
 
 ## Tests
 
