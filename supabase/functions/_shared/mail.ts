@@ -23,8 +23,7 @@ const line = (s: string, max = 120) => s.replace(/[\r\n\t]+/g, ' ').trim().slice
 const header = (s: string) => (/^[\x20-\x7e]*$/.test(s) && !s.includes('=?') ? s : `=?UTF-8?B?${b64(s)}?=`);
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export async function sendMail({ to, subject, heading, quote, text, button, href, foot }: Record<string, string>) {
-  if (!mailReady()) throw new Error('mail is not set up');
+function write({ to, subject, heading, quote, text, button, href, foot }: Record<string, string>) {
   if (!isEmail(to) || !isEmail(USER)) throw new Error('bad address');
   const plain = [heading, quote && `"${quote}"`, text, button && `${button}: ${href}`, foot].filter(Boolean).join('\n\n');
   const page = `<!doctype html><html><body style="margin:0;padding:28px 14px;background:#f2f5f3;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#16211b">
@@ -43,9 +42,15 @@ ${button ? `<a href="${esc(href)}" style="display:inline-block;margin-top:6px;pa
     `--${mark}`, 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable', '', readable(page), `--${mark}--`, '',
   ].join('\r\n');
 
+  return message;
+}
+
+// Logs in to the mailbox. Opening it early means a letter can leave the moment it is written.
+export async function openMail() {
+  if (!mailReady()) throw new Error('mail is not set up');
   const c = await Deno.connectTls({ hostname: HOST, port: Number(PORT), ...(CA && { caCerts: [CA] }) });
-  const stop = setTimeout(() => { try { c.close(); } catch { /* already closed */ } }, 20_000);
-  let left = '';
+  let left = '', shut = false;
+  const close = () => { if (!shut) { shut = true; clearTimeout(stop); try { c.close(); } catch { /* already closed */ } } }, stop = setTimeout(close, 20_000);
   const answer = async (want: string) => { // reads one whole reply, which may run over several lines
     for (;;) {
       const m = left.match(/^(?:\d{3}-[^\n]*\n)*(\d{3})(?: [^\n]*)?\n/);
@@ -55,15 +60,23 @@ ${button ? `<a href="${esc(href)}" style="display:inline-block;margin-top:6px;pa
       left += dec.decode(b.subarray(0, n)).replace(/\r/g, '');
     }
   };
-  const tell = async (s: string, want: string) => { const b = enc.encode(s + '\r\n'); for (let at = 0; at < b.length;) at += await c.write(b.subarray(at)); await answer(want); };
+  const tell = async (s: string) => { const b = enc.encode(s + '\r\n'); for (let at = 0; at < b.length;) at += await c.write(b.subarray(at)); };
   try {
     await answer('220');
-    await tell('EHLO greenvault', '250');
-    await tell(`AUTH PLAIN ${b64(`\0${USER}\0${PASS}`)}`, '235');
-    await tell(`MAIL FROM:<${USER}>`, '250');
-    await tell(`RCPT TO:<${to}>`, '25');
-    await tell('DATA', '354');
-    await tell(message + '\r\n.', '250');
-    await tell('QUIT', '2').catch(() => {});
-  } finally { clearTimeout(stop); try { c.close(); } catch { /* already closed */ } }
+    await tell('EHLO greenvault'); await answer('250');
+    await tell(`AUTH PLAIN ${b64(`\0${USER}\0${PASS}`)}`); await answer('235');
+  } catch (e) { close(); throw e; }
+  return {
+    close,
+    async send(letter: Record<string, string>) {
+      try {
+        const message = write(letter);
+        await tell(`MAIL FROM:<${USER}>\r\nRCPT TO:<${letter.to}>\r\nDATA`); // asked in one go, answered one by one
+        await answer('250'); await answer('25'); await answer('354');
+        await tell(message + '\r\n.'); await answer('250');
+        await tell('QUIT').catch(() => {});
+      } finally { close(); }
+    },
+  };
 }
+export const sendMail = async (letter: Record<string, string>) => { if (!isEmail(letter.to)) throw new Error('bad address'); await (await openMail()).send(letter); };

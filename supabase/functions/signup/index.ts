@@ -1,6 +1,6 @@
 // Accounts. An address only becomes an account once the code sent to it comes back, and forgotten passwords work the
 // same way. The password itself never passes through here: the browser sets it after the code was right.
-import { isEmail, mailReady, sendMail, SITE } from '../_shared/mail.ts';
+import { isEmail, mailReady, openMail, SITE } from '../_shared/mail.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -58,21 +58,25 @@ Deno.serve(async (req) => {
       return r.ok ? say(200, { ready: true }) : say(400, { error: "Couldn't create the account. Try again." });
     }
 
-    if (!(await allow(`code:ip:${ip}`, 15, 3600)) || !(await allow(`code:to:${email}`, 5, 3600)) || !(await allow('code:all', 300, 86_400))) return say(429, { error: 'Too many codes were sent. Wait an hour, then try again.' });
-    const is = await rpc('signup_admit', { address: email });
-    // The answer is the same whether or not the address has an account, so nobody can find out by asking.
-    if (action === 'forgot' && is === 'new') return say(200, { sent: true });
-    if (action === 'start' && is === 'known') {
-      await sendMail({ to: email, subject: 'You already have a Green Vault account', heading: 'You already have an account', quote: '', text: 'Someone, probably you, tried to sign up with this address. Log in with your password, or choose a new one if you forgot it.', button: 'Log in', href: SITE, foot: "If this wasn't you, you can ignore this email. Nothing has changed." });
-      return say(200, { sent: true });
-    }
-    const link = await call('/auth/v1/admin/generate_link', action === 'start' ? { type: 'signup', email, password: `${crypto.randomUUID()}${crypto.randomUUID()}`.slice(0, 64), data: { name } } : { type: 'recovery', email });
-    const token = String(link.hashed_token ?? link.properties?.hashed_token ?? ''), code = sixDigits();
-    if (!token) throw new Error('no token was made');
-    await rpc('signup_code_put', { address: email, what: action, code_mark: await markOf(email, action, code), real_token: token });
-    await sendMail(action === 'start'
-      ? { to: email, subject: `${spaced(code)} is your Green Vault code`, heading: `Your code is ${spaced(code)}`, quote: '', text: `Hi ${name}, enter this code on the sign-up page to open your vault. It works for one hour.`, button: '', href: '', foot: "If you didn't ask for this, you can ignore this email. No account is made without the code." }
-      : { to: email, subject: `${spaced(code)} is your Green Vault code`, heading: `Your code is ${spaced(code)}`, quote: '', text: 'Enter this code to choose a new password. It works for one hour.', button: '', href: '', foot: "If you didn't ask for this, you can ignore this email. Your password stays the same. Never share this code." });
+    // Everything that can happen at the same time does, so the code leaves as soon as possible.
+    const early = openMail(); early.catch(() => {});
+    const drop = () => { early.then((m) => m.close(), () => {}); };
+    try {
+      const [is, ...fine] = await Promise.all([rpc('signup_admit', { address: email }), allow(`code:ip:${ip}`, 30, 3600), allow(`code:to:${email}`, 8, 3600), allow('code:all', 300, 86_400)]);
+      if (fine.includes(false)) { drop(); return say(429, { error: 'Too many codes were sent. Wait an hour, then try again.' }); }
+      // The answer is the same whether or not the address has an account, so nobody can find out by asking.
+      if (action === 'forgot' && is === 'new') { await early; drop(); return say(200, { sent: true }); }
+      if (action === 'start' && is === 'known') {
+        await (await early).send({ to: email, subject: 'You already have a Green Vault account', heading: 'You already have an account', quote: '', text: 'Someone, probably you, tried to sign up with this address. Log in with your password, or choose a new one if you forgot it.', button: 'Log in', href: SITE, foot: "If this wasn't you, you can ignore this email. Nothing has changed." });
+        return say(200, { sent: true });
+      }
+      const code = sixDigits(), [link, mark] = await Promise.all([call('/auth/v1/admin/generate_link', action === 'start' ? { type: 'signup', email, password: `${crypto.randomUUID()}${crypto.randomUUID()}`.slice(0, 64), data: { name } } : { type: 'recovery', email }), markOf(email, action, code)]);
+      const token = String(link.hashed_token ?? link.properties?.hashed_token ?? '');
+      if (!token) throw new Error('no token was made');
+      await Promise.all([rpc('signup_code_put', { address: email, what: action, code_mark: mark, real_token: token }), early.then((m) => m.send(action === 'start'
+        ? { to: email, subject: `${spaced(code)} is your Green Vault code`, heading: `Your code is ${spaced(code)}`, quote: '', text: `Hi ${name}, enter this code on the sign-up page to open your vault. It works for 5 minutes.`, button: '', href: '', foot: "If you didn't ask for this, you can ignore this email. No account is made without the code." }
+        : { to: email, subject: `${spaced(code)} is your Green Vault code`, heading: `Your code is ${spaced(code)}`, quote: '', text: 'Enter this code to choose a new password. It works for 5 minutes.', button: '', href: '', foot: "If you didn't ask for this, you can ignore this email. Your password stays the same. Never share this code." }))]);
+    } catch (e) { drop(); throw e; }
     return say(200, { sent: true });
   } catch (e) {
     console.error('signup:', (e as Error).message);

@@ -1,6 +1,6 @@
 // What the page gets from Supabase when it runs as its own website: accounts, saved data and files.
 // It offers the same small set of tools claude.ai gives the hosted version, so the rest is shared.
-import { SUPABASE_URL, SUPABASE_KEY, GOOGLE_CLIENT_ID } from '../config.js';
+import { SUPABASE_URL, SUPABASE_KEY, GOOGLE_CLIENT_ID, REGION } from '../config.js';
 
 export const claudeTags = false;
 export const limits = { file: 50 * 1024 ** 2, target: 44e6, art: 130_000, any: true, quick: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
@@ -12,6 +12,7 @@ let STORAGE = SUPABASE_URL.replace(/^https:\/\/([a-z0-9]+)\.supabase\.co$/, 'htt
 
 const recovering = /type=recovery/.test(location.hash);
 const sb = globalThis.supabase.createClient(SUPABASE_URL || 'https://not-set-up.invalid', SUPABASE_KEY || 'none', { auth: { flowType: 'implicit', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+const work = (name) => `${SUPABASE_URL}/functions/v1/${name}${REGION ? `?forceFunctionRegion=${REGION}` : ''}`;
 const session = async () => (await sb.auth.getSession()).data.session;
 const say = (m, status) => Object.assign(new Error(m), { status });
 const OFFLINE = "Can't reach your vault. Check your connection and try again.";
@@ -25,13 +26,13 @@ export const account = {
   holding: recovering, // logged in, but still choosing a password, so the vault stays shut
   async isNew() { const { data, error } = await sb.rpc('vault_is_open'); if (error) throw say(OFFLINE); return data; },
   async door(body, sorry) {
-    const r = await fetch(`${SUPABASE_URL}/functions/v1/signup`, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw say(OFFLINE); });
+    const r = await fetch(work('signup'), { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw say(OFFLINE); });
     const b = await r.json().catch(() => ({}));
     if (!r.ok) throw say(b.error || sorry, r.status);
     return b;
   },
   // Sends a code by email. The password only goes along when this is the first account of a vault without a mailbox.
-  sendCode: async ({ action, name, email, password }) => account.door({ action, name, email, ...(action === 'start' && (await account.isNew()) && { password }) }, "The code couldn't be sent. Try again in a moment."),
+  sendCode: ({ action, name, email, password, first }) => account.door({ action, name, email, ...(action === 'start' && first && { password }) }, "The code couldn't be sent. Try again in a moment."),
   async confirm({ email, code, what }) {
     const wrong = "That code isn't right, or it is too old. Check it, or ask for a new one.", { token, type } = await account.door({ action: 'confirm', email, code, what }, wrong);
     account.holding = true; account.done = false;
@@ -46,13 +47,16 @@ export const account = {
     const { error } = await sb.auth.updateUser({ password });
     if (error) throw say(error.code === 'same_password' ? 'Choose a password you haven\'t used here before.' : error.code === 'reauthentication_needed' ? 'Log out, log in again, then change your password.' : lost(error) ? OFFLINE : error.message);
   },
+  // Wakes the sender up while someone is still typing.
+  wake: () => { account.door({ action: 'status' }, '').catch(() => {}); },
+  async finish({ name, password }) { const { error } = await sb.auth.updateUser({ password, data: { name } }); if (error) throw say(error.code === 'weak_password' ? error.message : lost(error) ? OFFLINE : error.message); },
   async setName(name) { const { error } = await sb.auth.updateUser({ data: { name } }); if (error) throw say(OFFLINE); },
   async email() { return (await session())?.user.email; },
   signOut: () => sb.auth.signOut({ scope: 'local' }),
   // Email alerts. "ready" means the vault has a mailbox to send from.
   async mail(action, extra = {}) {
     const s = await session();
-    const r = await fetch(`${SUPABASE_URL}/functions/v1/notify`, { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s?.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) }).catch(() => { throw say(OFFLINE); });
+    const r = await fetch(work('notify'), { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s?.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) }).catch(() => { throw say(OFFLINE); });
     const b = await r.json().catch(() => ({}));
     if (!r.ok) throw say(b.error || "Couldn't send the email. Try again.", r.status);
     return b;
@@ -221,7 +225,7 @@ const ahead = new Map(); // the first answer already holds what the page asks fo
 export async function askReview(url, method, body) {
   if (method === 'GET' && ahead.has(url)) { const b = ahead.get(url); ahead.delete(url); return b; }
   const [, token, rest] = /^\/s\/([^/?]+)(.*)$/.exec(url), pass = `review:${token}`;
-  const r = await fetch(`${SUPABASE_URL}/functions/v1/review`, {
+  const r = await fetch(work('review'), {
     method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({ token, client: guest, grant: grants.get(token) || keep(pass), pass: keep('pass'), account: (await session())?.access_token, method, path: rest || '/', body }),
   }).catch(() => { throw say("Can't reach this review. Check your connection and try again."); });
