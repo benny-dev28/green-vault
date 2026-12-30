@@ -1,5 +1,5 @@
 // Things several pages do to projects, folders and files.
-import { api, go, toast, fail, useState, useRef, plural } from './ui.js';
+import { api, go, toast, fail, useState, useRef, plural, toHref, downloadZip, download, working, copyText } from './ui.js';
 import { readDrop } from './upload.js';
 
 // Every change is announced, so the sidebar and open page refresh themselves.
@@ -22,6 +22,32 @@ export const trash = async (type, x, refresh, after) => {
   } catch (e) { fail(e); }
 };
 export const trashAll = (list) => each(list, (x) => api(`/trash/${x.type}/${x.id}`, { method: 'POST' }), [`${plural(list.length, 'item')} moved to trash`, { label: 'Undo', run: () => each(list, (x) => api(`/trash/${x.type}/${x.id}/restore`, { method: 'POST' })) }]);
+
+// The plain link to something in the vault. It opens for whoever is logged in to it; share links are for everyone else.
+export const pathOf = (x) => (x.type === 'folder' ? `/p/${x.project_id}/f/${x.id}` : `/a/${x.id}`);
+export const copyLink = (x) => copyText(new URL(toHref(pathOf(x)), location.href).href, 'Link copied. It opens after logging in');
+
+// Copies go next to the original unless a place is given: { project_id, folder_id, name }.
+export async function copyItems(list, to) {
+  let made = null, wrong = null;
+  const note = working(list.length > 1 ? `Copying ${plural(list.length, 'item')}…` : `Copying “${list[0].name}”…`);
+  for (const x of list) try { made = await api(`/copy/${x.type}/${x.id}`, { method: 'POST', body: to ? { project_id: to.project_id, folder_id: to.folder_id } : {} }); } catch (e) { wrong = e; }
+  changed(); note.done();
+  if (wrong) return fail(wrong);
+  if (to) toast(`${list.length > 1 ? plural(list.length, 'item') : `“${list[0].name}”`} copied to ${to.name}`, { label: 'Open', run: () => go(to.folder_id ? `/p/${to.project_id}/f/${to.folder_id}` : `/p/${to.project_id}`) });
+  else toast(list.length > 1 ? `${plural(list.length, 'item')} duplicated` : `“${made.name}” made`);
+}
+
+// One file downloads as it is. A folder, or several things at once, become one ZIP.
+export async function downloadItems(list, base = '', name) {
+  if (list.length === 1 && list[0].type === 'asset') return download(base, list[0].version).catch(fail);
+  let on = true;
+  const what = name ?? (list.length === 1 ? list[0].name : 'Green Vault files'), note = working(`Getting “${what}” ready…`, () => { on = false; note.done('Download cancelled'); });
+  try {
+    const ok = await downloadZip(base, { name: what, folders: list.filter((x) => x.type === 'folder').map((x) => x.id), assets: list.filter((x) => x.type !== 'folder').map((x) => x.id) }, (p) => on && note.say(`Zipping ${plural(p.files, 'file')} · ${Math.floor(p.part * 100)}%`), () => on);
+    if (ok && on) note.done(`“${what}.zip” is downloading`);
+  } catch (e) { if (on) note.done(e.message); }
+}
 
 // Lets a page accept files dragged in from the computer.
 export function useDrop(on, take) {

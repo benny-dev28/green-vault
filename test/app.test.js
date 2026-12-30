@@ -205,6 +205,56 @@ test('new versions replace what clients see', async () => {
   await settle();
 });
 
+// Unpacks a ZIP with a different program than the one that made it.
+const unzip = async (r) => {
+  const f = path.join(dir, `${crypto.randomUUID()}.zip`), to = f.replace('.zip', '');
+  fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
+  execFileSync('python3', ['-I', '-c', 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; z.extractall(sys.argv[2])', f, to]);
+  return fs.readdirSync(to, { recursive: true, withFileTypes: true }).filter((x) => x.isFile()).map((x) => path.relative(to, path.join(x.parentPath, x.name))).sort();
+};
+
+test('copies share storage with the original and outlive it', async () => {
+  const p = (await owner('POST', '/api/projects', { name: 'Copies' })).json, a = (await owner('POST', '/api/folders', { project_id: p.id, name: 'Raw' })).json, inner = (await owner('POST', '/api/folders', { project_id: p.id, parent_id: a.id, name: 'Day 1' })).json;
+  const file = await upload(`${dir}/clip.mp4`, { project_id: p.id, folder_id: inner.id }); await settle();
+  const used = async () => (await owner('GET', '/api/me')).json.used, before = await used(), names = async (f) => { const c = (await owner('GET', `/api/projects/${p.id}/contents${f ? `?folder=${f}` : ''}`)).json; return [...c.folders, ...c.assets].map((x) => x.name); };
+  const one = (await owner('POST', `/api/copy/asset/${file}`)).json;
+  assert.equal(one.name, 'clip copy.mp4'); assert.equal((await owner('POST', `/api/copy/asset/${one.id}`)).json.name, 'clip copy 2.mp4');
+  assert.deepEqual(await names(inner.id), ['clip copy 2.mp4', 'clip copy.mp4', 'clip.mp4']);
+  assert.equal((await owner('POST', `/api/copy/folder/${a.id}`)).json.name, 'Raw copy');
+  const within = (await owner('POST', `/api/copy/folder/${a.id}`, { project_id: p.id, folder_id: inner.id })).json;
+  assert.deepEqual(await names(within.id), ['Day 1'], 'a folder copied into itself is copied once');
+  const elsewhere = (await owner('POST', `/api/copy/asset/${file}`, { project_id: project.id, folder_id: null })).json;
+  assert.equal((await owner('GET', `/api/assets/${elsewhere.id}`)).json.project.id, project.id);
+  assert.equal((await owner('POST', `/api/copy/asset/${file}`, { project_id: project.id, folder_id: a.id })).status, 400, 'the folder has to be in that project');
+  assert.equal((await guest('POST', `/api/copy/asset/${file}`)).status, 401);
+  assert.equal(await used(), before, 'copies take no extra room');
+
+  await owner('POST', `/api/trash/project/${p.id}`); await owner('DELETE', `/api/trash/project/${p.id}`);
+  const v = (await owner('GET', `/api/assets/${elsewhere.id}`)).json.version;
+  assert.equal(sum(Buffer.from(await (await owner.fetch(`/api/download/${v.id}`)).arrayBuffer())), sum(fs.readFileSync(`${dir}/clip.mp4`)));
+  assert.ok((await owner.fetch(`/api/thumb/${v.id}`)).ok);
+  const { key } = s.db.get('SELECT key FROM versions WHERE id = ?', v.id);
+  await owner('POST', `/api/trash/asset/${elsewhere.id}`); await owner('DELETE', `/api/trash/asset/${elsewhere.id}`);
+  if (s.storage.type === 'local') assert.ok(!fs.existsSync(s.storage.path(key)), 'the last copy frees the space');
+});
+
+test('folders download as a ZIP, and only what a link allows', async () => {
+  const list = await unzip(await owner.fetch(`/api/zip?folders=${folder.id}&name=Raw`));
+  assert.ok(list.length >= 2 && list.every((f) => f.startsWith('Day 1/')), list.join());
+  assert.ok((await unzip(await owner.fetch(`/api/zip?folders=${folder.id}&assets=${clip}&name=Both`))).includes('clip.mp4'));
+  const empty = (await owner('POST', '/api/folders', { project_id: project.id, name: 'Empty' })).json;
+  assert.equal((await owner('GET', `/api/zip?folders=${empty.id}&check=1`)).status, 400);
+  const share = (await owner('POST', '/api/shares', { folder_id: sub.id, watermark: true })).json, b = `/api/s/${share.token}`;
+  assert.equal((await guest('GET', b)).json.watermark, true);
+  assert.equal((await guest('GET', `${b}/zip`)).status, 403);
+  await owner('PATCH', `/api/shares/${share.id}`, { allow_download: true });
+  assert.deepEqual(await unzip(await guest.fetch(`${b}/zip`)), list.map((f) => f.replace('Day 1/', '')));
+  for (const f of [folder.id, empty.id]) assert.equal((await guest('GET', `${b}/zip?folder=${f}`)).status, 404, 'nothing outside the shared folder');
+  assert.equal((await guest('GET', `/api/zip?folders=${sub.id}`)).status, 401);
+  for (const [t, x] of [['folder', empty.id]]) { await owner('POST', `/api/trash/${t}/${x}`); await owner('DELETE', `/api/trash/${t}/${x}`); }
+  await owner('DELETE', `/api/shares/${share.id}`);
+});
+
 test('search, recent files and settings', async () => {
   const find = async (q) => (await owner('GET', `/api/search?q=${encodeURIComponent(q)}`)).json;
   const a = await find('CLIP');

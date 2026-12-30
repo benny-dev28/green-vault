@@ -34,7 +34,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   });
 
   r.get('/me', (_req, res) => {
-    const u = db.get('SELECT coalesce(sum(size + extra_size), 0) bytes, count(*) files FROM versions');
+    const u = db.get('SELECT count(*) files, (SELECT coalesce(sum(b), 0) FROM (SELECT max(size + extra_size) b FROM versions GROUP BY key)) bytes FROM assets'); // copies share one stored file
     const seen = Number(db.kv('activity_seen') || 0);
     res.json({ edit: true, write: true, name: model.ownerName(), storage: storage.type, used: u.bytes, files: u.files, unseen: db.get("SELECT count(*) c FROM events e JOIN projects p ON p.id = e.project_id WHERE e.id > ? AND coalesce(json_extract(p.extra, '$.muted'), 0) = 0", seen).c });
   });
@@ -148,6 +148,21 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
       db.run('UPDATE folders SET parent_id = ? WHERE id = ?', to, f.id);
     }
     res.json({ ok: true });
+  });
+
+  // Copies go next to the original, or to the project and folder that are given.
+  r.post('/copy/:type/:id', (req, res) => {
+    const { type, id } = req.params, b = req.body, isFolder = type === 'folder', x = isFolder ? model.folder(id) : model.asset(id);
+    const to = b.project_id ?? x.project_id, at = place(to, 'folder_id' in b ? b.folder_id : isFolder ? x.parent_id : x.folder_id);
+    const made = db.tx(() => (isFolder ? model.copyFolder(x, to, at) : model.copyAsset(x, to, at)));
+    worker.kick();
+    res.json(made);
+  });
+  // With check=1 it only says whether there is anything to pack.
+  r.get('/zip', (req, res) => {
+    const ids = (k) => String(req.query[k] || '').split(',').filter(Boolean), list = model.gather(ids('folders'), ids('assets'));
+    if (req.query.check) return res.json({ files: list.length });
+    return model.sendZip(res, String(req.query.name || 'Green Vault'), list);
   });
 
   // Files
@@ -267,7 +282,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   // Share links
   const shareJson = (s) => ({
     id: s.id, token: s.token, title: s.title, url: `${config.appUrl}/s/${s.token}`, project_id: s.project_id, folder_id: s.folder_id, asset_id: s.asset_id,
-    has_password: !!s.password_hash, expires_at: s.expires_at, allow_download: !!s.allow_download, allow_comments: !!s.allow_comments, allow_approve: !!s.allow_approve,
+    has_password: !!s.password_hash, expires_at: s.expires_at, allow_download: !!s.allow_download, allow_comments: !!s.allow_comments, allow_approve: !!s.allow_approve, watermark: !!s.watermark,
     views: s.views, last_viewed_at: s.last_viewed_at, created_at: s.created_at,
   });
   const shareFields = (b) => {
@@ -278,7 +293,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
       if (b.expires_at !== null && !Number.isSafeInteger(b.expires_at)) throw bad('That date is not valid.');
       o.expires_at = b.expires_at;
     }
-    for (const k of ['allow_download', 'allow_comments', 'allow_approve']) if (k in b) o[k] = b[k] ? 1 : 0;
+    for (const k of ['allow_download', 'allow_comments', 'allow_approve', 'watermark']) if (k in b) o[k] = b[k] ? 1 : 0;
     return o;
   };
   r.get('/shares', (_req, res) => {

@@ -1,4 +1,8 @@
 // Rules shared by the owner's side and the client's side.
+import { Readable } from 'node:stream';
+import { createReadStream } from 'node:fs';
+import { createDeflateRaw, crc32 } from 'node:zlib';
+import { arrange, freeName, safeName, zipper } from '../public/js/zip.js';
 import { bad, missing, newId, inlineType, disposition, text } from './lib.js';
 
 // One status per file. Clients can only set the verdicts, and see nothing of the others.
@@ -117,6 +121,57 @@ export function model({ db, storage, ownerName }) {
       if (!v.thumb_key) throw missing('No thumbnail');
       return m.send(res, v.thumb_key, { type: 'image/jpeg' });
     },
+    // What goes into a ZIP. One folder on its own is packed without a folder around it.
+    gather(folderIds, assetIds) {
+      const out = [], add = (a, path) => { const v = m.latest(a.id); out.push({ path, name: a.name, filename: v.filename, size: v.size, date: v.created_at, key: v.key }); };
+      const walk = (id, path) => {
+        db.all('SELECT * FROM assets WHERE folder_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', id).forEach((a) => add(a, path));
+        db.all('SELECT * FROM folders WHERE parent_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', id).forEach((f) => walk(f.id, [...path, f.name]));
+      };
+      const folders = folderIds.map(m.folder);
+      folders.forEach((f) => walk(f.id, folders.length + assetIds.length > 1 ? [f.name] : []));
+      assetIds.map(m.asset).forEach((a) => add(a, []));
+      if (!out.length) throw bad('There are no files in here to download yet.');
+      return out;
+    },
+    // Sends a ZIP while it is being made, so nothing has to be stored first, whatever its size.
+    async sendZip(res, name, list) {
+      res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': disposition(`${safeName(name)}.zip`), 'Cache-Control': 'private, no-store' });
+      const make = async function* () {
+        const zip = zipper();
+        for (const f of arrange(list)) {
+          const at = await storage.input(f.key), src = storage.type === 's3' ? Readable.fromWeb((await fetch(at)).body) : createReadStream(at), packed = createDeflateRaw({ level: 0 });
+          let crc = 0, size = 0, sent = 0;
+          src.on('data', (b) => { crc = crc32(b, crc); size += b.length; }); src.on('error', (e) => packed.destroy(e));
+          yield zip.open({ name: f.to, date: f.date, size: f.size });
+          for await (const b of src.pipe(packed)) { sent += b.length; yield b; }
+          yield zip.close({ crc, size, sent });
+        }
+        yield zip.end();
+      };
+      await new Promise((ok) => { const out = Readable.from(make(), { objectMode: false }); out.on('error', () => { res.destroy(); ok(); }); res.on('close', () => { out.destroy(); ok(); }); out.pipe(res); });
+    },
+    // Copies share the stored file with the original, so they take no extra room.
+    copyAsset(a, project_id, folder_id) {
+      const id = newId(), now = Date.now(), name = freeName(a.name, db.all('SELECT name FROM assets WHERE project_id = ? AND folder_id IS ? AND deleted_at IS NULL', project_id, folder_id).map((x) => x.name), true);
+      db.insert('assets', { ...a, id, project_id, folder_id, name, status: 'none', created_at: now, updated_at: now });
+      for (const v of db.all('SELECT * FROM versions WHERE asset_id = ?', a.id)) {
+        const ready = ['done', 'failed'].includes(v.proc);
+        db.insert('versions', { ...v, id: newId(), asset_id: id, ...(!ready && { proc: 'queued', thumb_key: null, proxy_key: null, extra_size: 0 }) });
+      }
+      return { id, name };
+    },
+    copyFolder(f, project_id, parent_id) {
+      const read = (x) => ({ name: x.name, files: db.all('SELECT * FROM assets WHERE folder_id = ? AND deleted_at IS NULL', x.id), folders: db.all('SELECT * FROM folders WHERE parent_id = ? AND deleted_at IS NULL', x.id).map(read) });
+      const make = (x, up, name) => {
+        const id = newId();
+        db.insert('folders', { id, project_id, parent_id: up, name, created_at: Date.now(), deleted_at: null });
+        x.files.forEach((a) => m.copyAsset(a, project_id, id)); x.folders.forEach((k) => make(k, id, k.name));
+        return { id, name };
+      };
+      const whole = read(f); // read before anything is made, so a folder can be copied into itself
+      return make(whole, parent_id, freeName(f.name, db.all('SELECT name FROM folders WHERE project_id = ? AND parent_id IS ? AND deleted_at IS NULL', project_id, parent_id).map((x) => x.name)));
+    },
     // Removes files from storage first, then the records, so nothing is left behind costing money.
     async purge(type, id) {
       const folders = [], assets = [];
@@ -127,7 +182,8 @@ export function model({ db, storage, ownerName }) {
       for (const f of folders) assets.push(...db.all('SELECT id FROM assets WHERE folder_id = ?', f).map((a) => a.id));
       for (const a of assets) {
         const vs = db.all('SELECT * FROM versions WHERE asset_id = ?', a);
-        await storage.remove(vs.flatMap((v) => [v.key, v.proxy_key, v.thumb_key]).filter(Boolean));
+        const shared = (k) => db.get('SELECT 1 FROM versions WHERE asset_id <> ? AND (key = ? OR proxy_key = ? OR thumb_key = ?)', a, k, k, k); // a copy still uses it
+        await storage.remove([...new Set(vs.flatMap((v) => [v.key, v.proxy_key, v.thumb_key]).filter((k) => k && !shared(k)))]);
         db.run('DELETE FROM assets WHERE id = ?', a);
       }
       const ups = type === 'project' ? db.all('SELECT * FROM uploads WHERE project_id = ?', id)

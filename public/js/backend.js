@@ -21,6 +21,13 @@ export async function api(path, { method = 'GET', body } = {}) {
 }
 
 export const fileUrl = (base, kind, v) => `/api${base}/${kind}/${v.id}`;
+// The server packs the ZIP while it is sent, so the browser's own download list shows how far it is.
+export async function downloadZip(base, { folders = [], assets = [], name }) {
+  const q = base ? `${base}/zip?folder=${folders[0] || ''}` : `/zip?folders=${folders}&assets=${assets}&name=${encodeURIComponent(name)}`;
+  await api(`${q}&check=1`);
+  location.assign(`/api${q}`);
+  return true;
+}
 export const download = async (base, v) => { location.assign(fileUrl(base, 'download', v)); };
 
 // Addresses are ordinary paths.

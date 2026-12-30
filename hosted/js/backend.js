@@ -2,7 +2,8 @@
 // server version, using the database (db) and file storage (assets) that platform.js provides:
 // claude.ai's in hosted/js/platform.js, or Supabase's in cloud/js/platform.js.
 import { prepare, preview, lighter, sizeUp, Refused } from './media.js';
-import { use, blobUrl, saveBlob, limits, signedOut, account, claudeTags, shares, askReview, google } from './platform.js';
+import { arrange, crc32, freeName, safeName, zipper } from './zip.js';
+import { use, blobUrl, saveBlob, saveData, blobLink, limits, signedOut, account, claudeTags, shares, askReview, google } from './platform.js';
 
 export { account, claudeTags, shares, google };
 export const hosted = true;
@@ -97,6 +98,10 @@ const withProject = (f) => ({ ...card(f), project: mem.projects.get(f.project_id
 const crumbs = (id) => chain(id).reverse().map(({ id: i, name }) => ({ id: i, name }));
 const inside = (projectId, folderId) => all('files', (f) => f.project_id === projectId && (f.folder_id ?? null) === folderId && !f.deleted_at).sort(byName);
 const blobOf = (v) => v.blob ?? v.id; // the full-quality file, once it has replaced the quick copy
+// Copies share the stored file with the original, so they take no extra room. A stored file may only be
+// deleted once nothing else uses it.
+const stored = (v) => [v.copy ? null : v.id, v.blob, v.thumb, v.clip].filter(Boolean);
+const inUse = (blob, besides) => [...mem.files.values()].some((f) => !besides.has(f.id) && f.versions.some((v) => stored(v).includes(blob)));
 // What shows on a folder: how much is in it, and up to three things to picture it by.
 const under = (id) => [id, ...all('folders', (x) => x.parent_id === id && !x.deleted_at).flatMap((x) => under(x.id))];
 function folderCard(f) {
@@ -123,17 +128,48 @@ const projectInfo = (p) => ({ id: p.id, name: p.name, restricted: !!p.restricted
 const place = (projectId, folderId) => { project(projectId); if (!folderId) return null; if (folder(folderId).project_id !== projectId) throw oops('That folder belongs to another project.'); return folderId; };
 const addFolder = (project_id, parent_id, name) => save('folders', { id: newId(), project_id, parent_id, name: title(name, 'The folder name'), created_at: Date.now(), deleted_at: null });
 
+// ---- copies
+async function copyFile(f, project_id, folder_id) {
+  const now = Date.now(), id = newId();
+  return save('files', {
+    id, project_id, folder_id, name: freeName(f.name, inside(project_id, folder_id).map((x) => x.name), true), created_at: now, updated_at: now, deleted_at: null,
+    versions: f.versions.map(({ swapped, ...v }) => ({ ...v, id: newId(), copy: true, blob: blobOf(v), quick_size: 0 })),
+  });
+}
+async function copyFolder(f, project_id, parent_id) {
+  const read = (x) => ({ name: x.name, files: inside(x.project_id, x.id), folders: all('folders', (k) => k.parent_id === x.id && !k.deleted_at).map(read) });
+  const make = async (x, up, name) => {
+    const made = await addFolder(project_id, up, name);
+    for (const one of x.files) await copyFile(one, project_id, made.id);
+    for (const k of x.folders) await make(k, made.id, k.name);
+    return made;
+  };
+  const whole = read(f); // read before anything is made, so a folder can be copied into itself
+  return make(whole, parent_id, freeName(f.name, all('folders', (x) => x.project_id === project_id && (x.parent_id ?? null) === parent_id && !x.deleted_at).map((x) => x.name)));
+}
+// What goes into a ZIP. One folder on its own is packed without a folder around it.
+function gather(folderIds, fileIds) {
+  const out = [], add = (f, path) => out.push({ path, name: f.name, filename: latest(f).filename, saved_ext: latest(f).saved_ext, size: latest(f).size, date: latest(f).created_at, blob: blobOf(latest(f)) });
+  const walk = (f, path) => { inside(f.project_id, f.id).forEach((x) => add(x, path)); all('folders', (k) => k.parent_id === f.id && !k.deleted_at).sort(byName).forEach((k) => walk(k, [...path, k.name])); };
+  const folders = folderIds.map(folder);
+  folders.forEach((f) => walk(f, folders.length + fileIds.length > 1 ? [f.name] : []));
+  fileIds.map(file).forEach((f) => add(f, []));
+  return out;
+}
+
 // Files leave storage first, then the records, so nothing invisible keeps using space.
 async function purge(type, id) {
+  try { await db.newest?.(); } catch (e) { throw explain(e); } // a copy made on another device must be known before a stored file goes
   const folders = [], files = [];
   const walk = (f) => { folders.push(f); all('folders', (x) => x.parent_id === f).forEach((x) => walk(x.id)); };
   if (type === 'folder') walk(id);
   if (type === 'project') { folders.push(...all('folders', (f) => f.project_id === id).map((f) => f.id)); files.push(...all('files', (f) => f.project_id === id)); }
   if (type === 'asset') files.push(need('files', id));
   if (type === 'folder') files.push(...all('files', (f) => folders.includes(f.folder_id)));
+  const going = new Set(files.map((f) => f.id)), wiped = new Set();
   for (const f of files) {
     for (const v of f.versions) {
-      for (const blob of [v.id, v.blob, v.thumb, v.clip]) if (blob) { try { await assets.delete(blob); } catch (e) { throw explain(e); } }
+      for (const blob of stored(v)) if (!wiped.has(blob) && !inUse(blob, going)) { wiped.add(blob); try { await assets.delete(blob); } catch (e) { throw explain(e); } }
       for (const c of all('comments', (x) => x.version_id === v.id)) await drop('comments', c.id);
       for (const c of all('mine', (x) => x.version_id === v.id)) await drop('mine', c.id);
     }
@@ -167,7 +203,7 @@ async function shareFields(b) {
   if ('title' in b) o.title = title(b.title, 'The link title');
   if ('password' in b) o.pw = b.password ? await hashPassword(title(b.password, 'The password')) : null;
   if ('expires_at' in b) o.expires_at = Number.isSafeInteger(b.expires_at) ? b.expires_at : null;
-  for (const k of ['allow_download', 'allow_comments', 'allow_approve', 'signin']) if (k in b) o[k] = !!b[k];
+  for (const k of ['allow_download', 'allow_comments', 'allow_approve', 'signin', 'watermark']) if (k in b) o[k] = !!b[k];
   return o;
 }
 async function hashPassword(pw) {
@@ -249,6 +285,13 @@ const routes = [
     if ('folder_id' in b) cols.folder_id = place(f.project_id, b.folder_id);
     if (Object.keys(cols).length) { editor(); await patch('files', id, cols); }
   }],
+  // Copies go next to the original, or to the project and folder that are given.
+  ['POST /copy/:/:', async ([type, id], b) => {
+    editor();
+    const x = type === 'folder' ? folder(id) : file(id), to = b.project_id ?? x.project_id, at = place(to, 'folder_id' in b ? b.folder_id : type === 'folder' ? x.parent_id : x.folder_id);
+    const made = await (type === 'folder' ? copyFolder : copyFile)(x, to, at);
+    return { id: made.id, name: made.name };
+  }],
   ['POST /assets/:/decision', ([id], b) => decide(file(id), b.status)],
   ['GET /versions/:/comments', async ([id]) => {
     const list = notes(id).sort((a, b) => a.created_at - b.created_at), name = await people(list.map((c) => c.by ?? uid));
@@ -290,7 +333,7 @@ const routes = [
     if (p.restricted) throw oops('This project is locked. Unlock it in Project settings to share from it.');
     return shareJson(await save('shares', {
       id: newId(), token: newId() + newId(), title: (a ?? f).name, project_id: p.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
-      pw: null, expires_at: null, allow_download: false, allow_comments: true, allow_approve: true, created_at: Date.now(), ...(await shareFields(b)),
+      pw: null, expires_at: null, allow_download: false, allow_comments: true, allow_approve: true, watermark: false, created_at: Date.now(), ...(await shareFields(b)),
     }));
   }],
   ['PATCH /shares/:', async ([id], b) => { editor(); need('shares', id); return shareJson(await patch('shares', id, await shareFields(b))); }],
@@ -335,6 +378,37 @@ export async function download(base, v) {
   if (base && askReview) { location.assign((await askReview(`${base}/download/${v.id}`, 'GET')).url); return; }
   const ext = v.saved_ext, filename = ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + ext : v.filename;
   await saveBlob(blobOf(v), filename);
+}
+
+// Packs folders and files into one ZIP, here in the browser. `tell` hears how far it is.
+export async function downloadZip(base, { folders = [], assets: files = [], name }, tell, going = () => true) {
+  let list;
+  if (base && askReview) list = (await askReview(`${base}/zip${folders.length ? `?folder=${folders[0]}` : ''}`, 'GET')).files;
+  else { await start(); list = gather(folders, files); }
+  if (!list.length) throw oops('There are no files in here to download yet.');
+  const todo = arrange(list), whole = todo.reduce((n, f) => n + f.size, 0), got = todo.map(() => 0), blobs = [];
+  const say = () => tell?.({ files: todo.length, part: whole ? Math.min(1, got.reduce((a, b) => a + b, 0) / whole) : 0 });
+  if (whole > 3.8e9) throw oops('That is too much for one ZIP. Download the folders inside it one at a time.');
+  const fetchOne = async (f, i) => {
+    for (let tries = 0; ; tries++) {
+      try {
+        const r = await fetch(f.url ?? await blobLink(f.blob)); if (!r.ok) throw new Error(String(r.status));
+        const parts = [], reader = r.body.getReader(); let crc = 0;
+        got[i] = 0;
+        for (;;) { const { done, value } = await reader.read(); if (done) break; if (!going()) { reader.cancel(); return; } crc = crc32(value, crc); parts.push(value); got[i] += value.length; say(); }
+        blobs[i] = { blob: new Blob(parts), crc }; return;
+      } catch (e) { if (!going()) return; if (tries >= 2) throw oops(`Couldn't fetch “${f.name}”. Check your connection and try again.`); await new Promise((ok) => setTimeout(ok, 1200)); }
+    }
+  };
+  say();
+  let next = 0;
+  await Promise.all([1, 2, 3, 4].map(async () => { while (next < todo.length && going()) { const i = next++; await fetchOne(todo[i], i); } }));
+  if (!going()) return false;
+  const zip = zipper(), parts = [];
+  todo.forEach((f, i) => { const { blob, crc } = blobs[i]; parts.push(zip.open({ name: f.to, date: f.date, size: blob.size, crc }), blob); zip.close(); });
+  parts.push(zip.end());
+  await saveData(new Blob(parts, { type: 'application/zip' }), `${safeName(name)}.zip`);
+  return true;
 }
 
 // Uploading a video happens in two steps when it is big: a light copy goes up first, so it can be
@@ -419,9 +493,10 @@ export async function sendFile(item, changed) {
     // Swap it in. The quick copy stays for a few hours, for anyone in the middle of watching it.
     const f = mem.files.get(item.saved.file);
     if (!f) { wipe(main); return; }
-    await patch('files', f.id, { versions: f.versions.map((v) => (v.id !== item.saved.version ? v : {
-      ...v, blob: main.id, size: main.sizeBytes, saved_ext: made.ext ?? null, source_size: made.copy ? src.size : null, silent: !!made.silent, draft: false, quick_size: item.quickBytes ?? 0, swapped: Date.now(),
-    })) });
+    const full = { blob: main.id, size: main.sizeBytes, saved_ext: made.ext ?? null, source_size: made.copy ? src.size : null, silent: !!made.silent, draft: false }, quick = item.saved.version;
+    await patch('files', f.id, { versions: f.versions.map((v) => (v.id !== quick ? v : { ...v, ...full, quick_size: item.quickBytes ?? 0, swapped: Date.now() })) });
+    // Copies made in the meantime get the full quality too.
+    for (const c of all('files', (x) => x.versions.some((v) => v.copy && v.blob === quick))) await patch('files', c.id, { versions: c.versions.map((v) => (v.copy && v.blob === quick ? { ...v, ...full } : v)) });
   } else {
     const [thumb, moving] = await Promise.all([small, clip]);
     if (item.state !== 'uploading') { wipe(main, thumb, moving); throw oops('Cancelled'); }
@@ -438,7 +513,7 @@ async function sweep() {
     const old = f.versions.filter((v) => v.blob && v.quick_size && Date.now() - v.swapped > 4 * 3600_000);
     if (!old.length) continue;
     try {
-      for (const v of old) await assets.delete(v.id);
+      for (const v of old) if (!inUse(v.id, new Set([f.id]))) await assets.delete(v.id);
       await patch('files', f.id, { versions: need('files', f.id).versions.map((v) => (old.some((o) => o.id === v.id) ? { ...v, quick_size: 0 } : v)) });
     } catch { return; } // next time
   }

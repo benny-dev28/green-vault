@@ -58,6 +58,8 @@ ALTER TABLE projects ADD COLUMN look TEXT;
 ALTER TABLE projects ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
 `, `
 UPDATE assets SET status = 'none' WHERE status = 'review';
+`, `
+ALTER TABLE shares ADD COLUMN watermark INTEGER NOT NULL DEFAULT 0;
 `];
 
 export function openDb(dataDir) {

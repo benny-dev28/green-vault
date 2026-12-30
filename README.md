@@ -7,7 +7,10 @@ send a link, and get comments pinned to the exact frame.
 - Files of any type up to 5 TB each, uploaded in parts. A dropped connection resumes; adding the same file again picks up where it stopped.
 - Projects, nested folders, whole-folder upload, drag to move, versions, trash with restore.
 - Frame-accurate player with timecode, drawing on the picture, replies, resolved comments, and private notes only you see.
-- Review links with an optional password, end date, and separate switches for comments, approval and downloads. Clients need no account.
+- Share links with a watermark (the first letter of your name, drawn over the picture while watching), an optional password, end date, and separate switches for comments, approval and downloads. Clients need no account.
+- Copy link gives the plain address of a file or folder, which only opens for someone logged in to the vault.
+- Duplicate, Move and Copy to, for files and folders. Copies share the stored file, so they take no extra room, and it is only deleted with the last copy.
+- Folders, or several things at once, download as one ZIP.
 - 1080p copies are made automatically for files browsers can't play (ProRes, HEVC, MXF, 4K). Originals are never changed.
 
 ## Try it on a computer

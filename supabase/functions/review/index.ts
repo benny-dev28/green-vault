@@ -196,6 +196,19 @@ async function answer(req: any, ip: string) {
     });
   }
 
+  // Everything in what was shared, or in one folder of it, to be packed into a ZIP by the browser.
+  const pack = async (at: any) => {
+    if (at && (!folders.has(at) || !reach(at))) throw gone();
+    const out: any[] = [], kids = (id: any) => folderRows.filter((f) => (f.parent_id ?? null) === id && !f.deleted_at).sort(byName);
+    const add = (f: any, path: string[]) => { const v = last(f); out.push({ path, name: f.name, filename: v.filename, saved_ext: v.saved_ext, size: v.size, date: v.created_at, blob: blobOf(v) }); };
+    const walk = (id: any, path: string[], deep: number) => { inside(id).forEach((f) => add(f, path)); if (deep < 60) kids(id).forEach((k) => walk(k.id, [...path, k.name], deep + 1)); };
+    if (share.asset_id) files.forEach((f) => add(f, [])); else walk(at, [], 0);
+    for (let i = 0; i < out.length; i += 200) {
+      const part = out.slice(i, i + 200), r = await call('/storage/v1/object/sign/vault', { method: 'POST', body: JSON.stringify({ expiresIn: 3600, paths: part.map((f) => `${owner}/${f.blob}`) }) });
+      part.forEach((f, n) => { if (!r[n]?.signedURL) throw new Stop(404, `“${f.name}” can't be downloaded right now. Try again.`); f.url = `/storage/v1${r[n].signedURL}`; delete f.blob; });
+    }
+    return { files: out };
+  };
   // Up to three things to picture a folder by, all of them inside what was shared.
   const folderCard = async (f: any) => {
     const mine = inside(f.id), subs = folderRows.filter((x) => x.parent_id === f.id && !x.deleted_at).length;
@@ -230,7 +243,7 @@ async function answer(req: any, ip: string) {
     const [who, first, said] = await Promise.all([ownerOf(owner), only ? detail(only) : contents(share.folder_id || null), only ? talk(last(only).id) : null]);
     return {
       title: share.title, from: who?.user_metadata?.name || 'The owner', asset_id: share.asset_id, root: share.folder_id, mail: mailReady(), viewer,
-      allow_download: share.allow_download, allow_comments: share.allow_comments, allow_approve: share.allow_approve,
+      allow_download: share.allow_download, allow_comments: share.allow_comments, allow_approve: share.allow_approve, watermark: !!share.watermark,
       ahead: only ? { [`/assets/${only.id}`]: first, [`/versions/${last(only).id}/comments`]: said } : { '/contents': first },
     };
   }
@@ -254,6 +267,11 @@ async function answer(req: any, ip: string) {
     const name = v.saved_ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + v.saved_ext : v.filename;
     const r = await call(`/storage/v1/object/sign/vault/${owner}/${blobOf(v)}`, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) });
     return { url: `/storage/v1${r.signedURL}&download=${encodeURIComponent(name)}` };
+  }
+  if (method === 'GET' && path === '/zip') {
+    if (!share.allow_download) throw new Stop(403, "This link doesn't allow downloads.");
+    if (!(await rpc('review_allow', { key: `zip:${share.id}:${ip}`, most: 60, seconds: 3600 }))) throw new Stop(429, 'That is a lot of downloads at once. Try again later.');
+    return pack(new URLSearchParams(query).get('folder') || share.folder_id || null);
   }
   if ((m = path.match(/^\/versions\/([\w-]+)\/comments$/))) {
     const f = byVersion(m[1]), v = last(f);

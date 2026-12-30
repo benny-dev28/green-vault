@@ -123,6 +123,7 @@ function live() {
 }
 const parse = (path) => (path.startsWith('data/users/') ? ['mine', path.split('/')[3]] : path.split('/'));
 const db = {
+  newest: () => load(),
   collection: (path) => { const [kind] = parse(path); const c = { limit: () => c, onSnapshot(next, fail) { hear[kind].add(next); (loading ??= open().catch((e) => { loading = null; throw e; })).then(() => next(snap(kind)), fail); } }; return c; },
   doc: (path) => {
     const [kind, id] = parse(path);
@@ -162,6 +163,15 @@ export async function saveBlob(id, filename) {
   const { data, error } = await sb.storage.from('vault').createSignedUrl(path(id), 300, { download: filename });
   if (error) throw say(lost(error) ? OFFLINE : "Couldn't fetch that file. Refresh and try again.");
   location.assign(data.signedUrl);
+}
+export async function blobLink(id) {
+  if (links.get(id)?.until > Date.now() + 600_000) return links.get(id).url;
+  await signSome([id]);
+  return links.get(id)?.url;
+}
+export async function saveData(blob, filename) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 600_000);
 }
 const assets = {
   async upload(blob, { type, progress, started } = {}) {
@@ -223,6 +233,7 @@ export async function askReview(url, method, body) {
     ahead.set(`/s/${token}${p}`, x); setTimeout(() => ahead.delete(`/s/${token}${p}`), 8000);
   }
   if (rest.startsWith('/download/')) b.url = SUPABASE_URL + b.url;
+  if (rest.startsWith('/zip')) for (const f of b.files) f.url = SUPABASE_URL + f.url;
   return b;
 }
 

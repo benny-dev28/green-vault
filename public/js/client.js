@@ -1,6 +1,7 @@
-// What clients see when they open a review link.
-import { html, api, useState, useEffect, useRef, useLoad, google, fail, toast, Link, Loading, AssetCard, FolderCard, plural, Logo, Wordmark } from './ui.js';
+// What clients see when they open a share link.
+import { html, api, useState, useEffect, useRef, useLoad, google, fail, toast, Link, Loading, Menu, Icon, AssetCard, FolderCard, plural, Logo, Wordmark } from './ui.js';
 import { Viewer } from './viewer.js';
+import { downloadItems } from './actions.js';
 
 export function Client({ token, path }) {
   const base = `/s/${token}`;
@@ -20,7 +21,7 @@ export function Client({ token, path }) {
   const [kind, id] = path;
   const asset = s.asset_id || (kind === 'a' && id);
   if (asset) {
-    return html`<div class="shell viewing client"><${Viewer} id=${asset} base=${base} perms=${{ viewer: s.viewer, known: !!s.viewer, leave, askEmail: 'mail' in s, mail: s.mail, from: s.from, comments: s.allow_comments, approve: s.allow_approve, download: s.allow_download }} hrefFor=${(x) => `${base}/a/${x}`} back=${{ href: base, label: s.title }} /></div>`;
+    return html`<div class="shell viewing client"><${Viewer} id=${asset} base=${base} perms=${{ viewer: s.viewer, known: !!s.viewer, leave, askEmail: 'mail' in s, mail: s.mail, from: s.from, comments: s.allow_comments, approve: s.allow_approve, download: s.allow_download, mark: s.watermark && s.from }} hrefFor=${(x) => `${base}/a/${x}`} back=${{ href: base, label: s.title }} /></div>`;
   }
   return html`<${Browse} s=${s} base=${base} folder=${kind === 'f' ? id : null} />`;
 }
@@ -51,9 +52,10 @@ function Browse({ s, base, folder }) {
   const { data, error } = useLoad(() => api(`${base}/contents${folder ? `?folder=${folder}` : ''}`), [folder]);
   if (!data) return html`<${Loading} error=${error} />`;
   const n = data.assets.length, ok = data.assets.filter((a) => a.status === 'approved').length;
+  const name = data.crumbs.at(-1)?.name ?? s.title, zip = (f) => downloadItems([{ type: 'folder', id: f?.id ?? folder ?? '', name: f?.name ?? name }], base), any = n > 0 || data.folders.some((f) => f.items);
   return html`<div class="shell client"><header class="top"><span class="brand"><${Logo} /><${Wordmark} /></span><span class="grow"></span><span class="used">Shared by ${s.from}</span></header>
-    <main class="page library shape-wide"><header class="lib-bar"><nav class="trail" aria-label="Where you are">${folder && html`<${Link} href=${base} class="step">${s.title}<//><span class="slash">/</span>${data.crumbs.slice(0, -1).map((c) => html`<${Link} key=${c.id} href="${base}/f/${c.id}" class="step">${c.name}<//><span class="slash">/</span>`)}`}<h1 class="step now">${data.crumbs.at(-1)?.name ?? s.title}</h1></nav></header>${n > 0 && html`<p class="muted">${s.allow_approve ? `${ok} of ${plural(n, 'file')} approved` : plural(n, 'file')}</p>`}
+    <main class="page library shape-wide"><header class="lib-bar"><nav class="trail" aria-label="Where you are">${folder && html`<${Link} href=${base} class="step">${s.title}<//><span class="slash">/</span>${data.crumbs.slice(0, -1).map((c) => html`<${Link} key=${c.id} href="${base}/f/${c.id}" class="step">${c.name}<//><span class="slash">/</span>`)}`}<h1 class="step now">${name}</h1></nav><span class="grow"></span>${s.allow_download && any && html`<button class="btn" onClick=${() => zip()}><${Icon} i="down" size="17" /><span>Download all</span></button>`}</header>${n > 0 && html`<p class="muted">${s.allow_approve ? `${ok} of ${plural(n, 'file')} approved` : plural(n, 'file')}</p>`}
       ${!n && !data.folders.length && html`<div class="blank"><h2>Nothing here yet</h2><p>${s.from} hasn't added files to this review.</p></div>`}
-      ${data.folders.length > 0 && html`<div class="grid folders">${data.folders.map((f) => html`<${FolderCard} key=${f.id} f=${f} base=${base} href="${base}/f/${f.id}" />`)}</div>`}
-      <div class="grid cards">${data.assets.map((a) => html`<${AssetCard} key=${a.id} a=${a} base=${base} href="${base}/a/${a.id}" />`)}</div></main></div>`;
+      ${data.folders.length > 0 && html`<div class="grid folders">${data.folders.map((f) => html`<${FolderCard} key=${f.id} f=${f} base=${base} href="${base}/f/${f.id}" menu=${s.allow_download && f.items > 0 && html`<${Menu} label=${`Options for ${f.name}`} items=${[{ icon: 'down', label: 'Download as ZIP', run: () => zip(f) }]} />`} />`)}</div>`}
+      <div class="grid cards">${data.assets.map((a) => html`<${AssetCard} key=${a.id} a=${a} base=${base} href="${base}/a/${a.id}" mark=${s.watermark && s.from} />`)}</div></main></div>`;
 }

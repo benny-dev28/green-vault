@@ -28,7 +28,7 @@ export function shareRoutes({ db, model, config }) {
     db.run('UPDATE shares SET views = views + 1, last_viewed_at = ? WHERE id = ?', Date.now(), s.id);
     res.json({
       title: s.title, from: model.ownerName(), asset_id: s.asset_id, root: s.folder_id,
-      allow_download: !!s.allow_download, allow_comments: !!s.allow_comments, allow_approve: !!s.allow_approve,
+      allow_download: !!s.allow_download, allow_comments: !!s.allow_comments, allow_approve: !!s.allow_approve, watermark: !!s.watermark,
     });
   });
   r.post('/:token/unlock', (req, res) => {
@@ -87,6 +87,16 @@ export function shareRoutes({ db, model, config }) {
     const v = version(req, req.params.id);
     if (!req.share.allow_download) throw new HttpError(403, "This link doesn't allow downloads.");
     return model.send(res, v.key, { filename: v.filename, download: true });
+  });
+  r.get('/:token/zip', (req, res) => {
+    const s = req.share;
+    if (!s.allow_download) throw new HttpError(403, "This link doesn't allow downloads.");
+    if (s.asset_id) throw missing();
+    const f = model.folder(String(req.query.folder || s.folder_id));
+    if (!inScope(s, f.project_id, f.id)) throw missing();
+    const list = model.gather([f.id], []);
+    if (req.query.check) return res.json({ files: list.length });
+    return model.sendZip(res, f.name, list);
   });
   r.get('/:token/versions/:id/comments', (req, res) => { res.json({ comments: model.comments(version(req, req.params.id).id, { client: req.client }) }); });
   r.post('/:token/versions/:id/comments', (req, res) => {

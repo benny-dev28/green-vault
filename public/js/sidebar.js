@@ -19,7 +19,7 @@ export function Sidebar({ path, me, newProject, search, pick }) {
       ${item('/', 'home', 'Home', !kind)}
       <button class="side-item find" title="Search" onClick=${search}><${Icon} i="search" /><span>Search</span><kbd>/</kbd></button>
       ${item('/notifications', 'bell', 'Notifications', kind === 'notifications', me.unseen > 0 && html`<b class="pill" aria-label=${`${me.unseen} new`}>${Math.min(99, me.unseen)}</b>`)}
-      ${shares && item('/links', 'link', 'Review links', kind === 'links')}
+      ${shares && item('/links', 'link', 'Share links', kind === 'links')}
       ${item('/settings', 'gear', 'Settings', kind === 'settings')}
     </nav>
     <div class="side-projects"><header><h2>Projects</h2>${me.edit && html`<button class="icon-btn" aria-label="New project" onClick=${newProject}><${Icon} i="plus" size="18" /></button>`}</header>
@@ -107,8 +107,8 @@ export function Settings({ me, reloadMe, signOut }) {
     <section class="panel"><h2>Display</h2><${Switch} k="rail" label="Narrow sidebar" note="Show icons only" /><${Switch} k="loop" label="Repeat videos" note="Start again when a video ends" />${account && html`<${Switch} k="keep" label="Keep full quality" note="Very large videos upload slower and may pause on phones" />`}<${Switch} k="resolved" label="Show resolved comments" note="Keep finished comments in the list" />
       <small class="foot">These are remembered in this browser.</small></section>
     ${claudeTags && html`<section class="panel"><h2>People</h2><div class="set"><span><b>Share this vault</b><small>Everyone you add can see every project in it</small></span><claude-share hidden><button class="btn">Share vault</button></claude-share></div></section>`}
-    ${account && html`<${Mail} email=${me.email} /><${Phone} /><section class="panel"><h2>Clients</h2><div class="set"><span><b>Review links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div></section><${MyAccount} me=${me} signOut=${signOut} />`}
-    ${!hosted && html`<section class="panel"><h2>Account</h2><div class="set"><span><b>Review links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div><div class="set"><span><b>Sign out</b><small>You'll need your password to come back</small></span><button class="btn" onClick=${signOut}>Sign out</button></div></section>`}
+    ${account && html`<${Mail} email=${me.email} /><${Phone} /><section class="panel"><h2>Clients</h2><div class="set"><span><b>Share links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div></section><${MyAccount} me=${me} signOut=${signOut} />`}
+    ${!hosted && html`<section class="panel"><h2>Account</h2><div class="set"><span><b>Share links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div><div class="set"><span><b>Sign out</b><small>You'll need your password to come back</small></span><button class="btn" onClick=${signOut}>Sign out</button></div></section>`}
     <section class="panel keys"><h2>Keyboard shortcuts</h2>${keys.map(([what, k]) => html`<div class="set"><span>${what}</span><span>${k.map((x) => html`<kbd>${x}</kbd>`)}</span></div>`)}</section></main>`;
 }
 

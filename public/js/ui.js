@@ -92,6 +92,7 @@ const P = {
   copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/>', archive: '<path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/>', image: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4.5 16.5l4.5-4 3.5 3 3-2.5 4 3.5M15.5 9.5h.01"/>', move: '<path d="M4 12h15M13 6l6 6-6 6"/>',
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v5"/>',
   link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
+  chat: '<path d="M4.5 19.500l1.200-3.900a8 8 0 1 1 3 2.800z"/><path d="M9.300 9.200c.200 3 2.600 5.300 5.500 5.600"/>', send: '<path d="M20.500 3.500L10 14M20.500 3.500L14 20.500l-4-6.500-6.500-4z"/>', clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>', eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>', copyto: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8.500 13.200h7M12.700 10.400l2.800 2.800-2.800 2.800"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M4 12.5l5 5L20 6.5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="M20 12H4M11 5l-7 7 7 7"/>',
@@ -107,20 +108,27 @@ export const Icon = ({ i, size = 20 }) => html`<svg class="icon" width=${size} h
 let push = () => {};
 export const toast = (msg, action) => push({ msg, action, id: Math.random() });
 export const fail = (e) => toast(e.message);
+// A message that stays while something is being done: say() changes it, done() ends it.
+export function working(msg, stop) {
+  const id = Math.random(), action = stop && { label: 'Cancel', run: stop };
+  push({ msg, action, id, stay: true });
+  return { say: (m) => push({ msg: m, action, id, stay: true }), done: (m) => push({ msg: m, id }) };
+}
+export async function copyText(text, said = 'Link copied') { try { await navigator.clipboard.writeText(text); toast(said); } catch { toast('Copying was blocked. Select the link and copy it.'); } }
 export function Toasts() {
   const [list, set] = useState([]);
-  push = (t) => { set((l) => [...l.slice(-2), t]); setTimeout(() => set((l) => l.filter((x) => x.id !== t.id)), t.action ? 8000 : 5000); };
+  push = (t) => { set((l) => { const i = l.findIndex((x) => x.id === t.id); return i < 0 ? [...l.slice(-2), t] : t.msg ? l.map((x) => (x.id === t.id ? t : x)) : l.filter((x) => x.id !== t.id); }); if (!t.stay) setTimeout(() => set((l) => l.filter((x) => x.id !== t.id)), t.action ? 8000 : 5000); };
   return html`<div class="toasts" role="status">${list.map((t) => html`<div class="toast" key=${t.id}>${t.msg}
     ${t.action && html`<button class="text" onClick=${() => { t.action.run(); set((l) => l.filter((x) => x.id !== t.id)); }}>${t.action.label}</button>`}</div>`)}</div>`;
 }
 
 // ---- dialogs and menus
-export function Dialog({ title, onClose, children, cls = '', hold }) {
+export function Dialog({ title, top, onClose, children, cls = '', hold }) {
   const ref = useRef();
   useEffect(() => { ref.current.showModal(); }, []);
   return html`<dialog ref=${ref} class="dialog ${cls}" aria-label=${title} onCancel=${(e) => { e.preventDefault(); onClose(); }}
     onMouseDown=${(e) => { if (e.target === ref.current && !hold) onClose(); }}>
-    <div class="dialog-in"><header><h2>${title}</h2><button class="icon-btn" aria-label="Close" onClick=${onClose}><${Icon} i="x" /></button></header>${children}</div>
+    <div class="dialog-in"><header>${top ?? html`<h2>${title}</h2>`}<button class="icon-btn" aria-label="Close" onClick=${onClose}><${Icon} i="x" /></button></header>${children}</div>
   </dialog>`;
 }
 export function NameDialog({ title, label, value = '', action, onSave, onClose, cancel = onClose }) {
@@ -208,14 +216,16 @@ export function Peek({ v, base = '' }) {
 const dayOf = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(new Date(t).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 export const factsOf = (a) => [a.where, dayOf(a.version.created_at), bytes(a.bytes ?? a.version.size)].filter(Boolean).join(' · ');
 export const Tick = ({ on, set, label }) => html`<label class="tick" title=${label}><input type="checkbox" checked=${on} aria-label=${label} onClick=${(e) => { e.stopPropagation(); set(e.target.checked, e.shiftKey); }} /></label>`;
-export const Picture = ({ v, base, size = 34, children }) => html`<div class="thumb">${v.thumb && fileUrl(base, 'thumb', v) ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size=${size} /></span>`}${children}</div>`;
+export const Picture = ({ v, base, size = 34, style, children }) => html`<div class="thumb" style=${style}>${v.thumb && fileUrl(base, 'thumb', v) ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size=${size} /></span>`}${children}</div>`;
+// The watermark: the first letter of the owner's name in a circle. It scales with whatever it sits on.
+export const Mark = ({ name }) => html`<svg class="wmark" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.500" /><text x="20" y="27" text-anchor="middle">${([...String(name).trim()][0] || 'G').toUpperCase()}</text></svg>`;
 // A file. The owner's pages add a tick box, a status and a menu; clients see their own verdict on it.
-export function AssetCard({ a, base, href, menu, drag, tick, stat, view = {} }) {
+export function AssetCard({ a, base, href, menu, drag, tick, stat, mark, view = {} }) {
   const v = a.version, [over, hover] = usePeek(), verdict = !stat && ['approved', 'changes'].includes(a.status);
   return html`<article class="card asset ${tick?.on ? 'picked' : ''}" ...${drag} ...${hover}>
     <${Link} href=${href} class="card-link" aria-label=${a.name} />${tick && html`<${Tick} ...${tick} />`}
     <${Picture} v=${v} base=${base}>${over && view.play !== false && v.kind === 'video' && v.playable && html`<${Peek} v=${v} base=${base} />`}
-      ${v.duration ? html`<span class="dur">${clock(v.duration)}</span>` : ''}
+      ${mark && ['video', 'image'].includes(v.kind) && html`<${Mark} name=${mark} />`}${v.duration ? html`<span class="dur">${clock(v.duration)}</span>` : ''}
       ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}${v.draft && html`<span class="draft" title="Ready to watch and share. The full-quality file replaces this copy when its upload finishes.">Quick copy</span>`}<//>
     <div class="card-body"><h3 title=${a.name}>${a.name}</h3>${menu}
       ${(view.info !== false || a.comments > 0) && html`<p>${verdict ? html`<${Status} s=${a.status} />` : html`<span class="note-line">${view.info !== false && factsOf(a)}</span>`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p>`}</div>${stat}
