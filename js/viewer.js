@@ -1,5 +1,5 @@
 // The review screen, used by both the owner and clients. `base` is the API prefix.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, clock, timecode, ago, bytes, fail, toast, go, fileUrl, download, prefs } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, Mark, clock, timecode, ago, bytes, fail, toast, go, fileUrl, download, prefs } from './ui.js';
 
 const saved = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch { /* private mode */ } return ''; };
 
@@ -50,6 +50,7 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
   const full = () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else if (box.current.requestFullscreen) box.current.requestFullscreen();
+    else if (perms.mark) box.current.classList.toggle('filled'); // an iPhone's own full screen would leave the watermark out
     else media.current?.webkitEnterFullscreen?.();
   };
   const shown = drawing ? strokes : active?.drawing || [];
@@ -68,7 +69,7 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
       ${owner ? owner({ a, v, refresh }) : html`<${Decision} ...${{ a, base, perms, refresh }} />`}
     </header>
     <div class="stage" ref=${box}>
-      <${Screen} ...${{ v, base, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }} />
+      <${Screen} ...${{ mark: perms.mark, v, base, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }} />
       ${timed && v.playable && html`<${Controls} ...${{ v, media, time, setTime, seek, toggle, full, comments, active, pick }} />`}
       ${v.draft && html`<p class="note">This is a quick copy. The full-quality video takes its place as soon as it has uploaded.</p>`}
       ${v.silent && html`<p class="note">The sound in this file is in a format browsers can't play, so it is silent here.</p>`}
@@ -81,7 +82,7 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
   </div>`;
 }
 
-function Screen({ v, base, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }) {
+function Screen({ v, base, mark, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }) {
   const wrap = useRef(), canvas = useRef(), tried = useRef(false);
   const [size, setSize] = useState(null), [natural, setNatural] = useState(v.width ? v.width / v.height : 16 / 9), [broken, setBroken] = useState(false);
   const visual = v.kind === 'video' || v.kind === 'image';
@@ -131,7 +132,7 @@ function Screen({ v, base, media, shown, drawing, setStrokes, strokes, toggle, p
         ${v.kind === 'video' ? html`<video ref=${media} src=${src} loop=${!!prefs().loop} playsinline preload="auto" poster=${v.thumb && fileUrl(base, 'thumb', v) || undefined} onError=${onError}
             onLoadedMetadata=${(e) => { const p = place.current; if (p) { place.current = null; e.target.currentTime = p.t; if (p.play) e.target.play().catch(() => {}); } if (e.target.videoWidth) setNatural(e.target.videoWidth / e.target.videoHeight); setTime(e.target.currentTime); }}></video>`
           : html`<img src=${src} alt=${v.filename} onError=${() => setBroken(true)} onLoad=${(e) => setNatural(e.target.naturalWidth / e.target.naturalHeight)} />`}
-        ${visual && html`<canvas ref=${canvas} class=${drawing ? 'pen' : ''} ...${pen}></canvas>`}
+        ${mark && html`<${Mark} name=${mark} />`}${visual && html`<canvas ref=${canvas} class=${drawing ? 'pen' : ''} ...${pen}></canvas>`}
       </div>`}
   </div>`;
 }

@@ -1,9 +1,10 @@
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, Tile, Art, scenes, coverOf, setPref, STATUS, statusItems, bytes, ago, plural, fail, toast, go, hosted, download, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, Tile, Art, scenes, coverOf, setPref, STATUS, statusItems, bytes, ago, plural, fail, toast, go, hosted, download, Logo, Wordmark, prefs, account, shares, google, copyText } from './ui.js';
 import { addFiles, addTree, uploadDone, UploadTray, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { ProjectSettings, pictureOf } from './project.js';
-import { Library } from './library.js';
-import { post, patch, del, trash, useDrop } from './actions.js';
+import { Library, PlaceDialog } from './library.js';
+import { ShareDialog } from './share.js';
+import { post, patch, del, each, trash, useDrop, copyLink, copyItems } from './actions.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
 
 uploadDone.add(() => dispatchEvent(new Event('data')));
@@ -45,7 +46,7 @@ export function Owner({ path, me, reloadMe }) {
   };
   const pick = (deep) => (deep ? tree : files).current.click();
   const openSettings = (project) => setDialog(html`<${ProjectSettings} id=${project} onClose=${close} />`);
-  const openShare = (project, target) => setDialog(html`<${ShareDialog} project=${project} settings=${() => openSettings(project.id)} target=${target} onClose=${close} />`);
+  const openShare = (project, target, name) => setDialog(html`<${ShareDialog} me=${me} name=${name} project=${project} settings=${() => openSettings(project.id)} target=${target} onClose=${close} />`);
   const ctx = { openSettings, openShare, setDialog, close, reloadMe, me, newProject, upload, pick, search };
   let page;
   if (!kind) page = html`<${Home} ...${ctx} />`;
@@ -97,45 +98,14 @@ function Home({ openSettings, setDialog, close, me, newProject, upload, search }
     ${over && html`<div class="overlay">Drop to upload</div>`}</main>`;
 }
 
-const copy = async (url) => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { toast('Copying was blocked. Select the link and copy it.'); } };
-const dateStr = (t) => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
-
-function ShareDialog({ target, share, project, settings, onClose, onChange }) {
-  const [s, setS] = useState(share || null), [err, setErr] = useState('');
-  const [o, set] = useState({ allow_comments: share?.allow_comments ?? true, allow_approve: share?.allow_approve ?? true, allow_download: share?.allow_download ?? false, signin: share?.signin ?? false, usePw: !!share?.has_password, password: '', expires: share?.expires_at ? dateStr(share.expires_at) : '' });
-  const tick = (k, label) => html`<label class="check"><input type="checkbox" checked=${o[k]} onChange=${(e) => set({ ...o, [k]: e.target.checked })} />${label}</label>`;
-  const save = async (e) => {
-    e.preventDefault(); setErr('');
-    if (o.usePw && !o.password && !s?.has_password) return setErr('Type a password, or turn that option off.');
-    const body = { allow_comments: o.allow_comments, allow_approve: o.allow_approve, allow_download: o.allow_download, ...(google && { signin: o.signin }), expires_at: o.expires ? new Date(`${o.expires}T23:59:59`).getTime() : null };
-    if (!o.usePw) body.password = null; else if (o.password) body.password = o.password;
-    try {
-      if (share) { await patch(`/shares/${share.id}`, body); onChange(); onClose(); toast('Link updated'); } else setS(await post('/shares', { ...target, ...body }));
-    } catch (x) { setErr(x.message); }
-  };
-  if (s && !share) return html`<${Dialog} title="Review link ready" onClose=${onClose}><p>${s.signin ? 'Anyone who continues with a Google account can' : 'Anyone with this link can'} open “${s.title}”${s.has_password ? ' using the password you set' : ''}.</p>
-    <div class="copy"><input readonly aria-label="Review link" value=${s.url} onFocus=${(e) => e.target.select()} /><button class="btn primary" onClick=${() => copy(s.url)}>Copy link</button></div>
-    <div class="send"><a class="btn" href=${`https://wa.me/?text=${encodeURIComponent(`${s.title}\n${s.url}`)}`} target="_blank" rel="noopener">Send on WhatsApp</a>${navigator.share && html`<button class="btn" onClick=${() => navigator.share({ title: s.title, url: s.url }).catch(() => {})}>More ways to send</button>`}</div>
-    ${s.has_password && html`<p class="muted">Send the password in a separate message.</p>`}<//>`;
-  if (project?.restricted && !share) return html`<${Dialog} title="This project is locked" onClose=${onClose}><p>Nothing in “${project.name}” can be shared while it is locked. Unlock it in Project settings first.</p><footer><button class="btn" onClick=${onClose}>Not now</button><button class="btn primary" onClick=${settings}>Open settings</button></footer><//>`;
-  return html`<${Dialog} title=${share ? 'Edit review link' : 'Share for review'} onClose=${onClose}><form onSubmit=${save}>
-    ${google && html`<div class="kinds" role="radiogroup" aria-label="Kind of link">${[[false, 'Personal link', 'Opens straight to the video. No sign-in.'], [true, 'Project link', 'People continue with Google first, so you see who opened it.']].map(([v, t, d]) => html`<label class=${o.signin === v ? 'on' : ''}><input type="radio" name="kind" checked=${o.signin === v} onChange=${() => set({ ...o, signin: v })} /><span><b>${t}</b><small>${d}</small></span></label>`)}</div>`}
-    <fieldset><legend>Clients can</legend>${tick('allow_comments', 'Leave comments')}${tick('allow_approve', 'Approve or request changes')}${tick('allow_download', 'Download original files')}</fieldset>
-    <fieldset><legend>Protection</legend>${tick('usePw', 'Require a password')}
-      ${o.usePw && html`<label class="field"><span class="sr">Password</span><input type="text" autocomplete="off" placeholder=${share?.has_password ? 'Leave blank to keep the current password' : 'Password for clients'} value=${o.password} onInput=${(e) => set({ ...o, password: e.target.value })} /></label>`}
-      <label class="field">Last day the link works (optional)<input type="date" min=${dateStr(Date.now())} value=${o.expires} onInput=${(e) => set({ ...o, expires: e.target.value })} /></label></fieldset>
-    ${err && html`<p class="error" role="alert">${err}</p>`}
-    <footer><button type="button" class="btn" onClick=${onClose}>Cancel</button><button class="btn primary">${share ? 'Save changes' : 'Create link'}</button></footer></form><//>`;
-}
-
-function Links({ setDialog, close }) {
+function Links({ setDialog, close, me }) {
   const { data, error, refresh } = useLoad(() => api('/shares'), []);
   if (!data) return html`<${Loading} error=${error} />`;
-  return html`<main class="page"><div class="page-head"><h1>Review links</h1></div>${!data.shares.length ? html`<div class="blank"><h2>No review links yet</h2><p>Open a folder or a file inside a project and choose Share to make a link for a client.</p><${Link} href="/" class="btn">Go to projects<//></div>`
+  return html`<main class="page"><div class="page-head"><h1>Share links</h1></div>${!data.shares.length ? html`<div class="blank"><h2>No share links yet</h2><p>Open the menu on a folder or a file and choose Create share link to make one for a client.</p><${Link} href="/" class="btn">Go to projects<//></div>`
     : html`<ul class="rows">${data.shares.map((s) => { const dead = s.paused || (s.expires_at && s.expires_at < Date.now()), whole = !s.folder_id && !s.asset_id; return html`<li key=${s.id} class=${dead ? 'dead' : ''}><div class="row-main"><b>${s.title}</b><small>${s.title !== s.project ? `${s.project}. ` : ''}${s.views ? `Opened ${plural(s.views, 'time')}, last ${ago(s.last_viewed_at)}` : 'Not opened yet'}</small></div>
-      <small class="row-info">${[google && (s.signin ? 'Project link' : 'Personal link'), s.has_password && 'Password', s.allow_download && 'Downloads on', whole && 'Whole project', s.paused ? 'Off, project is locked' : dead ? 'Expired' : s.expires_at && `Until ${new Date(s.expires_at).toLocaleDateString()}`].filter(Boolean).join(', ')}</small>
-      <button class="btn small" onClick=${() => copy(s.url)}>Copy link</button>
-      <${Menu} label=${`Options for ${s.title}`} items=${[s.people?.length > 0 && { label: 'See who opened it', run: () => setDialog(html`<${Dialog} title="Who opened this link" onClose=${close}><ul class="seen">${s.people.map((p) => html`<li><b>${p.name}</b><small>${p.email}</small><time>${ago(p.last)}</time></li>`)}</ul><//>`) }, { label: 'Open as a client', run: () => open(s.url, '_blank', 'noopener') }, { label: 'Edit', run: () => setDialog(html`<${ShareDialog} share=${s} onChange=${refresh} onClose=${close} />`) },
+      <small class="row-info">${[google && (s.signin ? 'Project link' : 'Personal link'), s.has_password && 'Password', s.allow_download && 'Downloads on', s.watermark && 'Watermark', whole && 'Whole project', s.paused ? 'Off, project is locked' : dead ? 'Expired' : s.expires_at && `Until ${new Date(s.expires_at).toLocaleDateString()}`].filter(Boolean).join(', ')}</small>
+      <button class="btn small" onClick=${() => copyText(s.url, 'Share link copied')}>Copy link</button>
+      <${Menu} label=${`Options for ${s.title}`} items=${[s.people?.length > 0 && { label: 'See who opened it', run: () => setDialog(html`<${Dialog} title="Who opened this link" onClose=${close}><ul class="seen">${s.people.map((p) => html`<li><b>${p.name}</b><small>${p.email}</small><time>${ago(p.last)}</time></li>`)}</ul><//>`) }, { label: 'Open as a client', run: () => open(s.url, '_blank', 'noopener') }, { label: 'Edit', run: () => setDialog(html`<${ShareDialog} me=${me} share=${s} onChange=${refresh} onClose=${close} />`) },
         { label: 'Turn off link', danger: true, run: () => setDialog(html`<${Confirm} title="Turn off this link?" action="Turn off link" onClose=${close} onYes=${() => del(`/shares/${s.id}`).then(refresh)}>Anyone who has it will lose access right away. Their comments stay on your files.<//>`) }]} /></li>`; })}</ul>`}</main>`;
 }
 
@@ -156,9 +126,14 @@ function Asset({ id, setDialog, close, me, openShare }) {
     const f = a.crumbs.at(-1), href = f ? `/p/${a.project.id}/f/${f.id}` : `/p/${a.project.id}`;
     const trail = [{ href: '/', name: 'Projects' }, { href: `/p/${a.project.id}`, name: a.project.name }, ...a.crumbs.map((c) => ({ href: `/p/${a.project.id}/f/${c.id}`, name: c.name }))];
     if (back.href !== href || back.trail?.length !== trail.length) queueMicrotask(() => setBack({ href, label: f?.name ?? a.project.name, trail }));
+    const x = { type: 'asset', ...a }, share = () => openShare(a.project, { asset_id: a.id }, a.name);
     return html`<${Menu} label="Status" cls=${`stat label s-${a.status}`} items=${statusItems(a.status, (k) => patch(`/assets/${a.id}`, { status: k }).then(refresh, fail))}><span>${a.status === 'none' ? 'Set status' : STATUS[a.status]}</span><${Icon} i="fold" size="13" /><//>
-      ${shares && html`<button class="btn small primary" onClick=${() => openShare(a.project, { asset_id: a.id })}><${Icon} i="link" size="17" />Share</button>`}
-      <${Menu} label="More" items=${[{ icon: 'up', label: 'Upload new version', run: () => pick.current.click() },
+      ${shares && html`<button class="btn small primary" onClick=${share}><${Icon} i="link" size="17" />Share</button>`}
+      <${Menu} label="More" items=${[shares && { icon: 'send', label: 'Create share link', run: share }, shares && { icon: 'link', label: 'Copy link', run: () => copyLink(x) },
+        { icon: 'copy', label: 'Duplicate', line: true, run: () => copyItems([x]) },
+        { icon: 'move', label: 'Move', run: () => setDialog(html`<${PlaceDialog} projectId=${a.project.id} root=${a.project.name} list=${[x]} onPick=${(to) => each([x], () => api(`/assets/${a.id}`, { method: 'PATCH', body: { folder_id: to.folder_id } }), `Moved to ${to.name}`)} onClose=${close} />`) },
+        { icon: 'copyto', label: 'Copy to', run: () => setDialog(html`<${PlaceDialog} copying projectId=${a.project.id} root=${a.project.name} list=${[x]} onPick=${(to) => copyItems([x], to)} onClose=${close} />`) },
+        { icon: 'up', label: 'Upload new version', line: true, run: () => pick.current.click() },
         { icon: 'pen', label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename" label="Name" value=${a.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/assets/${a.id}`, { name }).then(refresh)} />`) },
         { icon: 'file', label: 'File details', run: () => setDialog(html`<${Dialog} title="File details" onClose=${close}><dl>${[['Original name', v.filename], ['Size', bytes(v.size)], v.width && ['Picture', `${v.width} × ${v.height}`], v.fps && ['Frame rate', `${v.fps} fps`], ['Uploaded', new Date(v.created_at).toLocaleString()], v.source_size && ['Saved as', `A smaller review copy. The original was ${bytes(v.source_size)} and stays on your computer.`], !hosted && v.kind === 'video' && ['Browser copy', v.proxy ? '1080p, made automatically' : 'Not needed or not ready']].filter(Boolean).map(([k, x]) => html`<dt>${k}</dt><dd>${x}</dd>`)}</dl><//>`) },
         { icon: 'trash', label: 'Move to trash', danger: true, line: true, run: () => trash('asset', a, null, () => go(href)) }]} />`;

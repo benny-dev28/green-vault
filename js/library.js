@@ -1,7 +1,7 @@
 // Inside a project: folders and files, laid out like a computer's, with ways to look at, sort and pick them.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, AssetCard, FolderCard, Tick, Picture, Status, STATUS, STAGES, statusItems, factsOf, bytes, clock, plural, fail, download, LIMIT_NOTE, prefs, setPref, shares, place, go } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, AssetCard, FolderCard, Tick, Picture, Status, STATUS, STAGES, statusItems, factsOf, bytes, clock, plural, LIMIT_NOTE, prefs, setPref, shares, place, go } from './ui.js';
 import { Arriving, uploading } from './upload.js';
-import { post, patch, each, trash, trashAll, useDrop } from './actions.js';
+import { post, patch, each, trash, trashAll, useDrop, copyLink, copyItems, downloadItems } from './actions.js';
 
 // ---- how the page looks, remembered in this browser
 const VIEW = { layout: 'grid', size: 3, shape: 'square', fill: false, status: true, info: true, play: true, full: false, deep: false };
@@ -42,14 +42,17 @@ function Crumbs({ steps, here, items, drop }) {
     ${items ? html`<${Menu} label=${`Options for ${here}`} cls="step now" items=${items}><h1 title=${here}>${here}</h1><${Icon} i="fold" size="16" /><//>` : html`<h1 class="step now">${here}</h1>`}</nav>`;
 }
 
-export function MoveDialog({ projectId, root, list, onMove, onClose }) {
-  const { data, error } = useLoad(() => api(`/projects/${projectId}/tree`), []), what = list.length === 1 ? `“${list[0].name}”` : plural(list.length, 'item');
-  if (!data) return html`<${Dialog} title="Move" onClose=${onClose}><${Loading} error=${error} /><//>`;
-  const places = new Set(list.map((x) => (x.type === 'asset' ? x.folder_id : x.parent_id) ?? null)), here = places.size === 1 ? [...places][0] : undefined;
-  const rows = [{ id: null, name: root, d: 0 }], skip = new Set(list.filter((x) => x.type === 'folder').map((x) => x.id));
-  const walk = (parent, d) => data.folders.filter((f) => (f.parent_id ?? null) === parent && !skip.has(f.id)).forEach((f) => { rows.push({ ...f, d }); walk(f.id, d + 1); });
+// Where to move or copy things. Moving stays inside the project; a copy can go to any of them.
+export function PlaceDialog({ projectId, root, list, copying, onPick, onClose }) {
+  const [at, setAt] = useState(projectId), what = list.length === 1 ? `“${list[0].name}”` : plural(list.length, 'item');
+  const all = useLoad(() => (copying ? api('/projects') : Promise.resolve({ projects: [] })), []), { data, error } = useLoad(() => api(`/projects/${at}/tree`), [at]);
+  const places = new Set(list.map((x) => (x.type === 'asset' ? x.folder_id : x.parent_id) ?? null)), here = places.size === 1 ? [...places][0] : undefined, same = at === projectId;
+  const name = same ? root : all.data?.projects.find((p) => p.id === at)?.name ?? '', rows = [{ id: null, name, d: 0 }], skip = new Set(list.filter((x) => x.type === 'folder').map((x) => x.id));
+  const walk = (parent, d) => data?.folders.filter((f) => (f.parent_id ?? null) === parent && !skip.has(f.id)).forEach((f) => { rows.push({ ...f, d }); walk(f.id, d + 1); });
   walk(null, 1);
-  return html`<${Dialog} title=${`Move ${what}`} onClose=${onClose}><div class="tree">${rows.map((r) => html`<button disabled=${r.id === here} style=${{ paddingLeft: `${12 + r.d * 20}px` }} onClick=${() => { onMove(r.id); onClose(); }}><${Icon} i="folder" size="18" />${r.name}${r.id === here && html`<small>Current</small>`}</button>`)}</div><//>`;
+  return html`<${Dialog} title=${`${copying ? 'Copy' : 'Move'} ${what} to`} onClose=${onClose}>
+    ${copying && all.data?.projects.length > 1 && html`<label class="field">Project<select value=${at} onChange=${(e) => setAt(e.target.value)}>${all.data.projects.map((p) => html`<option key=${p.id} value=${p.id} selected=${p.id === at}>${p.name}</option>`)}</select></label>`}
+    ${!data ? html`<${Loading} error=${error} />` : html`<div class="tree">${rows.map((r) => { const now = same && r.id === here; return html`<button key=${r.id} disabled=${now && !copying} style=${{ paddingLeft: `${12 + r.d * 20}px` }} onClick=${() => { onPick({ project_id: at, folder_id: r.id, name: `“${r.name}”` }); onClose(); }}><${Icon} i="folder" size="18" />${r.name}${now && html`<small>${copying ? 'It is here now' : 'Current'}</small>`}</button>`; })}</div>`}<//>`;
 }
 
 const Stat = ({ a, set }) => html`<${Menu} label=${`Status of ${a.name}`} cls=${`stat label s-${a.status}`} items=${statusItems(a.status, set)}><span>${a.status === 'none' ? 'Set status' : STATUS[a.status]}</span><${Icon} i="fold" size="13" /><//>`;
@@ -108,19 +111,22 @@ export function Library({ id, folder, setDialog, close, me, upload, pick, openSh
     onDrop: (e) => { const d = e.dataTransfer.getData('text/x-item'); if (!d) return; e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove('target'); run(JSON.parse(d)); },
   });
   const dropTo = (to) => (me.edit ? taking((list) => move(list, to)) : {});
-  const moveTo = (list) => setDialog(html`<${MoveDialog} projectId=${id} root=${data.project.name} list=${list} onMove=${(to) => move(list, to)} onClose=${close} />`);
+  const moveTo = (list) => setDialog(html`<${PlaceDialog} projectId=${id} root=${data.project.name} list=${list} onPick=${(to) => move(list, to.folder_id)} onClose=${close} />`);
+  const copyTo = (list) => setDialog(html`<${PlaceDialog} copying projectId=${id} root=${data.project.name} list=${list} onPick=${(to) => copyItems(list, to)} onClose=${close} />`);
   const rename = (type, x) => setDialog(html`<${NameDialog} title="Rename" label="Name" value=${x.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/${type === 'asset' ? 'assets' : 'folders'}/${x.id}`, { name })} />`);
   const newFolder = () => setDialog(html`<${NameDialog} title="New folder" label="Folder name" action="Create folder" onClose=${close} onSave=${(name) => post('/folders', { project_id: id, parent_id: folder, name })} />`);
-  const share = (target) => openShare(data.project, target);
+  const share = (x) => openShare(data.project, { [`${x.type}_id`]: x.id, project_id: id }, x.name);
+  // The same for a file, a folder, and the folder you are in.
+  const sending = (x) => [shares && { icon: 'send', label: 'Create share link', run: () => share(x) }, shares && { icon: 'link', label: 'Copy link', run: () => copyLink({ project_id: id, ...x }) }];
+  const placing = (x) => [{ icon: 'copy', label: 'Duplicate', line: true, run: () => copyItems([x]) }, { icon: 'move', label: 'Move', run: () => moveTo([x]) }, { icon: 'copyto', label: 'Copy to', run: () => copyTo([x]) }];
   const items = (x) => [
     { icon: 'tag', label: 'Select', run: () => toggle(x, true) },
-    shares && { icon: 'link', label: 'Share for review', run: () => share({ [`${x.type}_id`]: x.id }) },
-    { icon: 'pen', label: 'Rename', run: () => rename(x.type, x) }, { icon: 'move', label: 'Move', run: () => moveTo([x]) },
-    x.type === 'asset' && { icon: 'down', label: 'Download', run: () => download('', x.version).catch(fail) },
+    ...sending(x), ...placing(x),
+    { icon: 'pen', label: 'Rename', line: true, run: () => rename(x.type, x) }, { icon: 'down', label: x.type === 'folder' ? 'Download as ZIP' : 'Download', run: () => downloadItems([x]) },
     { icon: 'trash', label: 'Move to trash', danger: true, line: true, run: () => trash(x.type, x) }];
   const more = (x) => me.edit && html`<${Menu} label=${`Options for ${x.name}`} items=${items(x)} />`;
   const self = folder && { type: 'folder', id: folder, name: here, parent_id: data.crumbs.at(-2)?.id ?? null };
-  const hereItems = me.edit && (folder ? [shares && { icon: 'link', label: 'Share this folder', run: () => share({ folder_id: folder }) }, { icon: 'pen', label: 'Rename', run: () => rename('folder', self) }, { icon: 'move', label: 'Move', run: () => moveTo([self]) },
+  const hereItems = me.edit && (folder ? [...sending(self), ...placing(self), { icon: 'pen', label: 'Rename', line: true, run: () => rename('folder', self) }, { icon: 'down', label: 'Download as ZIP', run: () => downloadItems([self]) },
     { icon: 'trash', label: 'Move to trash', danger: true, line: true, run: () => trash('folder', self, null, () => go(at(self.parent_id))) }]
     : [{ icon: 'gear', label: 'Project settings', run: () => openSettings(id) }, { icon: 'addfolder', label: 'New folder', run: newFolder }]);
   // ---- drawing
@@ -138,7 +144,7 @@ export function Library({ id, folder, setDialog, close, me, upload, pick, openSh
 
   return html`<main class="page library ${over ? 'over' : ''} ${chosen.length ? 'picking' : ''} shape-${view.shape} ${view.fill ? 'fill' : ''} ${view.full ? 'full-names' : ''}" style=${{ '--card': `${SIZES[view.size - 1]}px` }} ...${zone}>
     <header class="lib-bar"><${Crumbs} steps=${steps} here=${here} items=${hereItems} drop=${dropTo} />${data.project.restricted && html`<span class="tag" title="Only you can open this project"><${Icon} i="lock" size="14" />Locked</span>`}<span class="grow"></span>
-      ${me.edit && html`${folder && shares && html`<button class="btn" onClick=${() => share({ folder_id: folder })}><${Icon} i="link" size="17" /><span>Share folder</span></button>`}
+      ${me.edit && html`${folder && shares && html`<button class="btn" onClick=${() => share(self)}><${Icon} i="link" size="17" /><span>Share folder</span></button>`}
         <${Menu} label="Add" cls="btn primary add-btn" items=${[{ icon: 'addfolder', label: 'New folder', run: newFolder }, { icon: 'up', label: 'Upload files', line: true, run: () => pick(false) }, { icon: 'folder', label: 'Upload a folder', run: () => pick(true) }]}><${Icon} i="plus" size="18" /><span>Add</span><//>`}</header>
     ${!empty && html`<div class="lib-tools"><${ViewPanel} view=${view} set=${setView} />
       <${Menu} label="Sort files" cls="tool" items=${Object.entries(SORTS).map(([k, label]) => ({ label, on: k === sort, run: () => setPref('fileSort', k) }))}><${Icon} i="sort" size="16" /><span>${SORTS[sort]}</span><//>
@@ -151,7 +157,8 @@ export function Library({ id, folder, setDialog, close, me, upload, pick, openSh
     ${chosen.length > 0 && html`<div class="pickbar" role="toolbar" aria-label="Selected items"><button class="icon-btn" aria-label="Clear selection" onClick=${clear}><${Icon} i="x" size="18" /></button><b>${chosen.length} selected</b><small>${total(chosen)}</small><span class="rule"></span>
       ${me.write && chosen.some((x) => x.type === 'asset') && html`<${Menu} label="Set status" cls="btn small" items=${statusItems(null, (s) => setStatus(chosen, s))}><${Icon} i="tag" size="17" /><span>Status</span><//>`}
       <button class="btn small" onClick=${() => moveTo(chosen)}><${Icon} i="move" size="17" /><span>Move</span></button>
-      ${chosen.some((x) => x.type === 'asset') && html`<button class="btn small" onClick=${async () => { for (const x of chosen) if (x.type === 'asset') { await download('', x.version).catch(fail); await new Promise((ok) => setTimeout(ok, 700)); } }}><${Icon} i="down" size="17" /><span>Download</span></button>`}
+      <${Menu} label="Copy" cls="btn small" items=${[{ icon: 'copy', label: 'Duplicate', run: () => copyItems(chosen).then(clear) }, { icon: 'copyto', label: 'Copy to', run: () => copyTo(chosen) }]}><${Icon} i="copy" size="17" /><span>Copy</span><//>
+      <button class="btn small" title=${chosen.length > 1 || chosen[0].type === 'folder' ? 'Download as one ZIP' : 'Download'} onClick=${() => downloadItems(chosen, '', chosen.length > 1 ? here : undefined)}><${Icon} i="down" size="17" /><span>Download</span></button>
       <button class="btn small danger" onClick=${() => { trashAll(chosen.map(({ type, id: i }) => ({ type, id: i }))); clear(); }}><${Icon} i="trash" size="17" /><span>Trash</span></button></div>`}
     ${over && html`<div class="overlay">Drop to upload to ${here}</div>`}</main>`;
 }
