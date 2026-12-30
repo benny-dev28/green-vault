@@ -55,9 +55,9 @@ export function timecode(t, fps) {
 }
 export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 export const STATUS = { pending: 'Pending', progress: 'In progress', review: 'Needs review', changes: 'Changes requested', approved: 'Approved', done: 'Completed', hold: 'On hold', overdue: 'Overdue', none: 'No status' };
-export const Status = ({ s }) => html`<span class="status s-${s}">${STATUS[s]}</span>`;
+export const Status = ({ s }) => html`<span class="status label s-${s}">${STATUS[s]}</span>`;
 // The menu every file's status is set from. `now` is the current one, if there is just one.
-export const statusItems = (now, run) => Object.entries(STATUS).map(([k, label]) => ({ dot: k, label: k === 'none' ? 'Clear status' : label, on: k === now && k !== 'none', line: k === 'none', run: () => run(k) }));
+export const statusItems = (now, run) => Object.entries(STATUS).map(([k, label]) => (k === 'none' ? { clear: true, label: 'Clear', off: now === 'none', run: () => run(k) } : { pill: k, label, on: k === now, run: () => run(k) })).filter((x) => !x.off);
 
 // ---- small choices remembered in this browser
 let saved = { rail: true };
@@ -144,10 +144,13 @@ export function Confirm({ title, children, action, onYes, onClose }) {
 // Opens a menu upwards when the screen's edge, the phone's bottom bar or the upload box is in the way below.
 export function place(el) {
   if (!el || el.closest('.side, .controls')) return;
-  const by = el.parentElement.getBoundingClientRect(), left = by.right - el.offsetWidth, tall = el.offsetHeight + 8;
-  const floor = Math.min(innerHeight, ...[...document.querySelectorAll('.tray, .side')].map((x) => x.getBoundingClientRect()).filter((r) => r.top > by.bottom && r.left < by.right && r.right > left).map((r) => r.top));
-  if (by.bottom + tall > floor && by.top > tall) el.classList.add('above');
-  if (left < 8) el.style.right = `${Math.round(left - 8)}px`; // near the left edge, slide it back onto the screen
+  const by = el.parentElement.getBoundingClientRect(), left = by.left + el.offsetLeft, right = left + el.offsetWidth, tall = el.offsetHeight + 8;
+  const floor = Math.min(innerHeight, ...[...document.querySelectorAll('.tray, .side')].map((x) => x.getBoundingClientRect()).filter((r) => r.top > by.bottom && r.left < right && r.right > left).map((r) => r.top));
+  const above = by.bottom + tall > floor && by.top > tall, shift = left < 8 ? 8 - left : Math.min(0, innerWidth - 8 - right);
+  if (above) el.classList.add('above');
+  // The board scrolls sideways and would cut a menu off, so there it floats above the page instead.
+  if (el.closest('.board')) Object.assign(el.style, { position: 'fixed', top: `${above ? by.top - tall + 4 : by.bottom + 4}px`, bottom: 'auto', left: `${left + shift}px`, right: 'auto' });
+  else if (shift) el.style.translate = `${Math.round(shift)}px 0`; // back onto the screen
 }
 // An item is a button. With `icon` it gets one, `line` draws a rule above it, and `flip` makes it a switch
 // that leaves the menu open.
@@ -161,7 +164,7 @@ export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn', 
   }, [open]);
   return html`<div class="menu" ref=${ref}>
     <button class=${cls} aria-label=${label} aria-expanded=${open} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); set(!open); }}>${children || html`<${Icon} i=${icon} />`}</button>
-    ${open && html`<div class="menu-list" ref=${place}>${head && html`<p class="menu-head">${head}</p>`}${items.filter(Boolean).map((it) => html`${it.line && html`<hr />`}<button class=${it.danger ? 'danger' : ''} role=${it.flip ? 'switch' : undefined} aria-checked=${it.flip ? !!it.on : undefined} onClick=${(e) => { e.stopPropagation(); if (!it.flip) set(false); it.run(); }}>${it.icon && html`<${Icon} i=${it.icon} size="17" />`}${it.dot && html`<i class="sdot s-${it.dot}"></i>`}<span>${it.label}</span>${it.flip ? html`<i class="flip"></i>` : it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
+    ${open && html`<div class=${`menu-list ${items.some((it) => it?.pill) ? 'labels' : ''}`} ref=${place}>${head && html`<p class="menu-head">${head}</p>`}${items.filter(Boolean).map((it) => html`${it.line && html`<hr />`}<button class=${it.pill ? `label s-${it.pill}` : it.clear ? 'clear' : it.danger ? 'danger' : ''} aria-current=${it.pill && it.on ? 'true' : undefined} role=${it.flip ? 'switch' : undefined} aria-checked=${it.flip ? !!it.on : undefined} onClick=${(e) => { e.stopPropagation(); if (!it.flip) set(false); it.run(); }}>${it.icon && html`<${Icon} i=${it.icon} size="17" />`}<span>${it.label}</span>${it.count > 0 && html`<small>${it.count}</small>`}${it.pill ? '' : it.flip ? html`<i class="flip"></i>` : it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
   </div>`;
 }
 
