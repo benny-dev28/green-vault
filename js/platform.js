@@ -153,6 +153,32 @@ const db = {
 };
 
 // ---- files: private, shown through links that stop working after a day
+// New files go to the big storage once the vault has one; older ones stay where they are. The id says which.
+const isBig = (id) => id.startsWith('r-');
+let big = null; // whether there is a big storage, asked once
+async function files(body, again = true) {
+  const s = await session(); if (!s) throw code('upstream_auth');
+  const r = await fetch(work('files'), { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r || r.status >= 500 && r.status !== 507) { if (again) return files(body, false); throw code(r ? 'upstream_error' : 'store_unavailable'); }
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) throw code({ 401: 'upstream_auth', 409: 'store_unavailable', 413: 'too_large', 429: 'rate_limited', 507: 'quota_or_state' }[r.status] ?? 'upstream_error', b.error);
+  return b;
+}
+async function measure() {
+  const b = await files({ action: 'room' }).catch((e) => { if (big) throw e; return { ready: null }; }); // not known yet: asked again before the next upload
+  big = b.ready;
+  if (!big) { const { data, error } = await sb.rpc('vault_room'); if (error) throw fault(error); room = data; } else room = { used: b.used, max: b.max, left: b.left };
+}
+// Sends a file to an address and says how far it is.
+const send = (method, url, headers, blob, { progress, started }) => new Promise((ok) => {
+  const x = new XMLHttpRequest();
+  x.open(method, url);
+  for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+  x.upload.onprogress = (e) => progress?.(e.loaded / e.total);
+  x.onloadend = () => ok(x);
+  started?.(() => x.abort());
+  x.send(blob);
+});
 const links = new Map(), path = (id) => `${uid}/${id}`;
 async function sign(soon) {
   await fresh.ready.catch(() => {});
@@ -162,13 +188,18 @@ async function sign(soon) {
   if (want.length) remember();
   return want.length;
 }
-async function signSome(ids) {
+async function signSome(all) {
+  const ids = all.filter((id) => !isBig(id)), more = all.filter(isBig);
+  await Promise.all([ids.length && signOld(ids), more.length && files({ action: 'links', ids: more }).then((b) => { for (const [id, url] of b.urls || []) links.set(id, { url, until: Date.now() + b.seconds * 1000 }); })]);
+}
+async function signOld(ids) {
   const { data, error } = await sb.storage.from('vault').createSignedUrls(ids.map(path), DAY);
   if (error) throw fault(error);
   data.forEach((d, i) => { if (d.signedUrl) links.set(ids[i], { url: d.signedUrl, until: Date.now() + DAY * 1000 }); });
 }
 export const blobUrl = (id) => links.get(id)?.url ?? ''; // empty until the link arrives
 export async function saveBlob(id, filename) {
+  if (isBig(id)) { const b = await files({ action: 'download', id, name: filename }).catch(() => null); if (!b?.url) throw say("Couldn't fetch that file. Refresh and try again."); return location.assign(b.url); }
   const { data, error } = await sb.storage.from('vault').createSignedUrl(path(id), 300, { download: filename });
   if (error) throw say(lost(error) ? OFFLINE : "Couldn't fetch that file. Refresh and try again.");
   location.assign(data.signedUrl);
@@ -183,25 +214,28 @@ export async function saveData(blob, filename) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 600_000);
 }
 const assets = {
-  async upload(blob, { type, progress, started } = {}) {
+  async upload(blob, { type, ...how } = {}) {
     if (blob.size > limits.file) throw code('too_large', 'This file is over 50 MB.');
+    if (big === null) await measure();
     if (blob.size > room.left) throw code('quota_or_state');
+    if (big) {
+      const { id, url, headers } = await files({ action: 'put', size: blob.size, type });
+      const x = await send('PUT', url, headers, blob, how);
+      if (x.status !== 200) { files({ action: 'delete', id }).catch(() => {}); throw code(x.status ? 'upstream_error' : 'store_unavailable', 'The file was refused.'); }
+      await files({ action: 'done', id });
+      room.used += blob.size; room.left -= blob.size;
+      return { id, sizeBytes: blob.size, contentType: type };
+    }
     const id = crypto.randomUUID().replaceAll('-', ''), s = await session();
     if (!s) throw code('upstream_auth');
-    await new Promise((ok, no) => {
-      const x = new XMLHttpRequest();
-      x.open('POST', `${STORAGE}/storage/v1/object/vault/${path(id)}`);
-      for (const [k, v] of Object.entries({ apikey: SUPABASE_KEY, Authorization: `Bearer ${s.access_token}`, 'Content-Type': type || 'application/octet-stream', 'Cache-Control': 'max-age=31536000' })) x.setRequestHeader(k, v);
-      x.upload.onprogress = (e) => progress?.(e.loaded / e.total);
-      x.onloadend = () => { if (!x.status && STORAGE !== SUPABASE_URL) STORAGE = SUPABASE_URL; return (x.status >= 200 && x.status < 300 ? ok() : no(code(!x.status ? 'store_unavailable' : x.status === 401 ? 'upstream_auth' : x.status === 413 ? 'too_large' : /row-level|policy/i.test(x.responseText) ? 'quota_or_state' : 'upstream_error', 'The file was refused.'))); };
-      started?.(() => x.abort());
-      x.send(blob);
-    });
+    const x = await send('POST', `${STORAGE}/storage/v1/object/vault/${path(id)}`, { apikey: SUPABASE_KEY, Authorization: `Bearer ${s.access_token}`, 'Content-Type': type || 'application/octet-stream', 'Cache-Control': 'max-age=31536000' }, blob, how);
+    if (!x.status && STORAGE !== SUPABASE_URL) STORAGE = SUPABASE_URL;
+    if (x.status < 200 || x.status >= 300) throw code(!x.status ? 'store_unavailable' : x.status === 401 ? 'upstream_auth' : x.status === 413 ? 'too_large' : /row-level|policy/i.test(x.responseText) ? 'quota_or_state' : 'upstream_error', 'The file was refused.');
     room.used += blob.size; room.left -= blob.size;
     return { id, sizeBytes: blob.size, contentType: type };
   },
-  async list() { const { data, error } = await sb.rpc('vault_room'); if (error) throw fault(error); room = data; return { usage: { bytes: room.used, maxBytes: room.max } }; },
-  async delete(id) { const { error } = await sb.storage.from('vault').remove([path(id)]); if (error) throw fault(error); links.delete(id); return { deleted: true }; },
+  async list() { await measure(); return { usage: { bytes: room.used, maxBytes: room.max } }; },
+  async delete(id) { if (isBig(id)) { await files({ action: 'delete', id }); links.delete(id); return { deleted: true }; } const { error } = await sb.storage.from('vault').remove([path(id)]); if (error) throw fault(error); links.delete(id); return { deleted: true }; },
 };
 
 const user = {
@@ -233,16 +267,17 @@ export async function askReview(url, method, body) {
   if (!r.ok) throw say(b.error || 'Something went wrong. Try again.', r.status);
   if (b.pass) { keep('pass', b.pass); ahead.clear(); }
   if (b.grant) { grants.set(token, b.grant); keep(pass, b.grant); }
+  const full = (u) => (u.startsWith('/') ? SUPABASE_URL + u : u);
   // A video keeps the address it started with for two hours, so it isn't reloaded while someone watches.
-  const until = Date.now() + 2 * 3600_000, add = (id, u) => { if (id && u && !(links.get(id)?.until > Date.now())) links.set(id, { url: SUPABASE_URL + u, until }); };
+  const until = Date.now() + 2 * 3600_000, add = (id, u) => { if (id && u && !(links.get(id)?.until > Date.now())) links.set(id, { url: full(u), until }); };
   const seen = (v) => { add(v.blob ?? v.id, v.url); add(v.thumb, v.thumb_url); add(v.clip, v.clip_url); };
   for (const a of [...(b.assets || []), ...(b.folders || []).flatMap((f) => f.peek || []).filter((x) => x.version), ...(b.version ? [b] : [])]) seen(a.version);
   for (const [p, x] of Object.entries(b.ahead || {})) {
     for (const a of [...(x.assets || []), ...(x.folders || []).flatMap((f) => f.peek || []).filter((y) => y.version), ...(x.version ? [x] : [])]) seen(a.version);
     ahead.set(`/s/${token}${p}`, x); setTimeout(() => ahead.delete(`/s/${token}${p}`), 8000);
   }
-  if (rest.startsWith('/download/')) b.url = SUPABASE_URL + b.url;
-  if (rest.startsWith('/zip')) for (const f of b.files) f.url = SUPABASE_URL + f.url;
+  if (rest.startsWith('/download/')) b.url = full(b.url);
+  if (rest.startsWith('/zip')) for (const f of b.files) f.url = full(f.url);
   return b;
 }
 

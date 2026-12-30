@@ -419,7 +419,7 @@ export async function download(base, v) {
 
 // Makes a smaller MP4 of a video, here in the browser, and downloads that.
 export async function downloadSmaller(base, v, size, tell, going = () => true) {
-  const url = base && askReview ? (await askReview(`${base}/download/${v.id}`, 'GET')).url : await blobLink(blobOf(v)), r = await fetch(url).catch(() => null);
+  const url = base && askReview ? (await askReview(`${base}/download/${v.id}`, 'GET')).url : await blobLink(blobOf(v)), r = await fetch(url, { cache: 'no-store' }).catch(() => null);
   if (!r?.ok) throw oops("Couldn't fetch that video. Check your connection and try again.");
   const parts = [], reader = r.body.getReader(); let got = 0;
   for (;;) { const { done, value } = await reader.read(); if (done) break; if (!going()) { reader.cancel(); return false; } parts.push(value); got += value.length; tell(0.2 * Math.min(1, got / v.size)); }
@@ -442,7 +442,7 @@ export async function downloadZip(base, { folders = [], assets: files = [], name
   const fetchOne = async (f, i) => {
     for (let tries = 0; ; tries++) {
       try {
-        const r = await fetch(f.url ?? await blobLink(f.blob)); if (!r.ok) throw new Error(String(r.status));
+        const r = await fetch(f.url ?? await blobLink(f.blob), { cache: 'no-store' }); if (!r.ok) throw new Error(String(r.status));
         const parts = [], reader = r.body.getReader(); let crc = 0;
         got[i] = 0;
         for (;;) { const { done, value } = await reader.read(); if (done) break; if (!going()) { reader.cancel(); return; } crc = crc32(value, crc); parts.push(value); got[i] += value.length; say(); }
