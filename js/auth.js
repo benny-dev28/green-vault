@@ -1,5 +1,5 @@
 // Sign up, log in and forgotten passwords, for the version that runs as its own website.
-import { html, useState, useEffect, account, Logo, Wordmark } from './ui.js';
+import { html, useState, useEffect, useRef, account, Logo, Wordmark } from './ui.js';
 import { Looks } from './sidebar.js';
 
 const SAY = {
@@ -9,20 +9,27 @@ const SAY = {
   code: ['Check your email', '', 'Confirm'],
   fresh: ['Choose a new password', 'Use at least 10 characters.', 'Save password'],
 };
-const AGAIN = 45; // seconds before another code can be asked for
+const AGAIN = 25; // seconds before another code can be asked for
 
 // `note` says why someone has to log in, when they followed a link.
 export function Auth({ onDone, note: why }) {
   const [mode, setMode] = useState(account.recovering ? 'fresh' : location.hash === '#signup' ? 'signup' : null), [what, forWhat] = useState('start');
-  const [f, set] = useState({ name: '', email: '', password: '', code: '' }), [err, setErr] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [see, setSee] = useState(false), [wait, setWait] = useState(0);
+  const [f, set] = useState({ name: '', email: '', password: '', code: '' }), [err, setErr] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [see, setSee] = useState(false), [wait, setWait] = useState(0), [going, setGoing] = useState(false), first = useRef(false);
   // A brand new vault starts with its first account; everyone after that is asked to log in or sign up.
-  const check = async () => { setErr(''); try { const first = await account.isNew(); setMode((m) => m ?? (first ? 'signup' : 'login')); } catch (e) { setErr(e.message); } };
+  const check = async () => { setErr(''); try { first.current = await account.isNew(); setMode((m) => m ?? (first.current ? 'signup' : 'login')); } catch (e) { setErr(e.message); } };
   useEffect(() => { check(); }, []);
+  useEffect(() => { if (['signup', 'forgot'].includes(mode)) account.wake(); }, [mode]);
   useEffect(() => { if (wait > 0) { const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); } }, [wait]);
   const to = (m) => { setMode(m); setErr(''); setNote(''); set((x) => ({ ...x, code: '' })); };
   const field = (k, label, type, auto, hint) => html`<label class="field" for=${`auth-${k}`}>${label}<span class="with"><input id=${`auth-${k}`} type=${k === 'password' && see ? 'text' : type} autocomplete=${auto} required value=${f[k]} maxlength=${k === 'password' ? 72 : 254} autocapitalize=${k === 'name' ? 'words' : 'none'} onInput=${(e) => set({ ...f, [k]: e.target.value })} />
     ${k === 'password' && html`<button type="button" class="text" onClick=${() => setSee(!see)}>${see ? 'Hide' : 'Show'}</button>`}</span>${hint && html`<small>${hint}</small>`}</label>`;
-  const sendCode = async (kind) => { const r = await account.sendCode({ action: kind, name: f.name, email: f.email, password: f.password }); if (r.ready) return true; forWhat(kind); setWait(AGAIN); to('code'); return false; };
+  // The next page opens at once, while the code is on its way. If it can't be sent, you come back and are told why.
+  const sendCode = async (kind) => {
+    const back = mode === 'code' ? 'code' : kind === 'forgot' ? 'forgot' : 'signup', alone = kind === 'start' && first.current;
+    if (!alone) { forWhat(kind); setWait(AGAIN); to('code'); setBusy(false); }
+    setGoing(true);
+    try { const r = await account.sendCode({ action: kind, name: f.name, email: f.email, password: f.password, first: alone }); if (r.ready) return true; if (alone) { forWhat(kind); setWait(AGAIN); to('code'); } return false; } catch (x) { if (back !== 'code') to(back); setWait(0); throw x; } finally { setGoing(false); }
+  };
   const confirm = async (code) => {
     if (busy) return;
     setBusy(true); setErr(''); setNote('');
@@ -30,7 +37,7 @@ export function Auth({ onDone, note: why }) {
       await account.confirm({ email: f.email, code, what });
       if (what === 'forgot') { set((x) => ({ ...x, password: '' })); to('fresh'); setBusy(false); return; }
       // The address is theirs, so now the password they typed becomes the password of the account.
-      try { await account.setPassword(f.password); await account.setName(f.name); } catch (x) { set((y) => ({ ...y, password: '' })); to('fresh'); setErr(x.message); setBusy(false); return; }
+      try { await account.finish({ name: f.name.trim(), password: f.password }); } catch (x) { set((y) => ({ ...y, password: '' })); to('fresh'); setErr(x.message); setBusy(false); return; }
       await finish(); return;
     } catch (x) { setErr(x.message); set((y) => ({ ...y, code: '' })); }
     setBusy(false);
@@ -56,11 +63,11 @@ export function Auth({ onDone, note: why }) {
   const [title, sub, action] = SAY[mode] || ['Green Vault', err ? '' : 'Opening…', ''];
   return html`<main class="auth"><section class="auth-art" aria-hidden="true"><${Dial} /><p>Your footage, locked away safely and ready to review.</p></section>
     <section class="auth-form"><div class="brand"><${Logo} size="34" /><${Wordmark} /><span class="grow"></span><${Looks} /></div>
-      <form onSubmit=${send} key=${mode}><div><h1>${title}</h1>${mode === 'code' ? html`<p class="muted">We sent a code to <b translate="no">${f.email.trim()}</b></p>` : html`<p class="muted">${why && mode === 'login' ? why : sub}</p>`}</div>
+      <form onSubmit=${send} key=${mode}><div><h1>${title}</h1>${mode === 'code' ? html`<p class="muted">${going ? 'Sending a code to' : 'We sent a code to'} <b translate="no">${f.email.trim()}</b></p>` : html`<p class="muted">${why && mode === 'login' ? why : sub}</p>`}</div>
         ${mode === 'signup' && field('name', 'Your name', 'text', 'name')}
         ${mode && !['fresh', 'code'].includes(mode) && field('email', 'Email', 'email', 'email')}
         ${['signup', 'login', 'fresh'].includes(mode) && field('password', mode === 'fresh' ? 'New password' : 'Password', 'password', mode === 'login' ? 'current-password' : 'new-password', mode === 'signup' && 'At least 10 characters')}
-        ${mode === 'code' && html`<label class="field" for="auth-code">Code<input id="auth-code" class="code-in" type="text" inputmode="numeric" autocomplete="one-time-code" autofocus required maxlength="12" value=${f.code} onInput=${(e) => { const code = e.target.value.replace(/\D/g, '').slice(0, 6); set({ ...f, code }); if (code.length === 6 && f.code.length < 6) confirm(code); }} /><small>It can take a minute. Check your spam folder too.</small></label>`}
+        ${mode === 'code' && html`<label class="field" for="auth-code">Code<input id="auth-code" class="code-in" type="text" inputmode="numeric" autocomplete="one-time-code" autofocus required maxlength="12" value=${f.code} onInput=${(e) => { const code = e.target.value.replace(/\D/g, '').slice(0, 6); set({ ...f, code }); if (code.length === 6 && f.code.length < 6) confirm(code); }} /><small>The code works for 5 minutes. Check your spam folder too.</small></label>`}
         ${err && html`<p class="error" role="alert">${err}</p>`}${note && html`<p class="good" role="status">${note}</p>`}
         ${mode ? html`<button class="btn primary" disabled=${busy || (mode === 'code' && f.code.length < 6)}>${busy ? 'One moment…' : action}</button>` : err && html`<button type="button" class="btn" onClick=${check}>Try again</button>`}
         ${mode === 'code' && html`<div class="code-more"><button type="button" class="text" disabled=${wait > 0 || busy} onClick=${again}>${wait > 0 ? `Send a new code in ${wait} s` : 'Send a new code'}</button><button type="button" class="text" onClick=${() => to(what === 'forgot' ? 'forgot' : 'signup')}>Change email</button></div>`}
