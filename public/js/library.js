@@ -1,5 +1,5 @@
 // Inside a project: folders and files, laid out like a computer's, with ways to look at, sort and pick them.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, AssetCard, FolderCard, Tick, Picture, Status, STATUS, statusItems, factsOf, bytes, clock, plural, fail, download, LIMIT_NOTE, prefs, setPref, shares, place, go } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, AssetCard, FolderCard, Tick, Picture, Status, STATUS, STAGES, statusItems, factsOf, bytes, clock, plural, fail, download, LIMIT_NOTE, prefs, setPref, shares, place, go } from './ui.js';
 import { Arriving, uploading } from './upload.js';
 import { post, patch, each, trash, trashAll, useDrop } from './actions.js';
 
@@ -13,7 +13,6 @@ const ORDER = {
   name: alpha, newest: (a, b) => b.version.created_at - a.version.created_at, oldest: (a, b) => a.version.created_at - b.version.created_at,
   biggest: (a, b) => b.bytes - a.bytes, longest: (a, b) => (b.version.duration || 0) - (a.version.duration || 0), status: (a, b) => RANK.indexOf(a.status) - RANK.indexOf(b.status) || alpha(a, b),
 };
-const STAGES = ['pending', 'progress', 'review', 'approved', 'done']; // always on the board; the others only when used
 
 function ViewPanel({ view, set }) {
   const [open, show] = useState(false), ref = useRef();
@@ -132,7 +131,7 @@ export function Library({ id, folder, setDialog, close, me, upload, pick, openSh
   const bar = data.assets.length > 0 && Object.keys(used).some((k) => k !== 'none') && html`<div class="mixbar" title=${Object.entries(used).map(([k, n]) => `${STATUS[k]}: ${n}`).join('\n')}>${RANK.filter((k) => used[k]).map((k) => html`<i class="s-${k}" style=${{ flex: used[k] }}></i>`)}</div>`;
   const rows = html`<ul class="files">${assets.map((a) => { const x = { type: 'asset', ...a }, v = a.version; return html`<li key=${a.id} class="card asset ${picked.has(key(x)) ? 'picked' : ''}" ...${handle(x)}><${Link} href="/a/${a.id}" class="card-link" aria-label=${a.name} />${me.edit && html`<${Tick} ...${tickOf(x)} />`}
       <${Picture} v=${v} base="" size="18" /><div class="files-name"><h3 title=${a.name}>${a.name}</h3><small>${factsOf(a)}</small></div><small class="files-len">${v.duration ? clock(v.duration) : ''}</small>${me.write ? html`<${Stat} a=${a} set=${(s) => setStatus([x], s)} />` : html`<${Status} s=${a.status} />`}${more(x)}</li>`; })}</ul>`;
-  const stages = [...(used.none ? ['none'] : []), ...RANK.filter((k) => k !== 'none' && (STAGES.includes(k) || used[k]))];
+  const stages = [...(used.none ? ['none'] : []), ...RANK.filter((k) => k !== 'none' && (STAGES[k] || used[k]))];
   const board = html`<div class="board">${stages.map((k) => { const mine = assets.filter((a) => a.status === k); return html`<div class="lane s-${k}" key=${k} ...${me.write && taking((list) => setStatus(list, k))}><header><${Status} s=${k} /><small>${mine.length}</small></header>${mine.map(fileCard)}${!mine.length && html`<p>Drag files here</p>`}</div>`; })}</div>`;
   const arriving = uploading(id, folder), empty = !data.folders.length && !data.assets.length && !arriving, none = !empty && !folders.length && !assets.length && !arriving;
   const steps = [{ name: 'Projects', href: '/' }, ...(folder ? [{ name: data.project.name, href: at(), to: null }, ...data.crumbs.slice(0, -1).map((c) => ({ name: c.name, href: at(c.id), to: c.id }))] : [])].map((s) => ({ ...s, go: () => go(s.href) }));

@@ -54,10 +54,12 @@ export function timecode(t, fps) {
   return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}:${two(f % base)}`;
 }
 export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-export const STATUS = { pending: 'Pending', progress: 'In progress', review: 'Needs review', changes: 'Changes requested', approved: 'Approved', done: 'Completed', hold: 'On hold', overdue: 'Overdue', none: 'No status' };
+// The six to pick from. The two after them can't be picked any more, but files that have them still say so.
+export const STAGES = { pending: 'To do', progress: 'Editing', review: 'In review', changes: 'Revisions', approved: 'Approved', done: 'Delivered' };
+export const STATUS = { ...STAGES, hold: 'On hold', overdue: 'Overdue', none: 'No status' };
 export const Status = ({ s }) => html`<span class="status label s-${s}">${STATUS[s]}</span>`;
 // The menu every file's status is set from. `now` is the current one, if there is just one.
-export const statusItems = (now, run) => Object.entries(STATUS).map(([k, label]) => (k === 'none' ? { clear: true, label: 'Clear', off: now === 'none', run: () => run(k) } : { pill: k, label, on: k === now, run: () => run(k) })).filter((x) => !x.off);
+export const statusItems = (now, run) => [...Object.entries(STAGES).map(([k, label]) => ({ pill: k, label, on: k === now, run: () => run(k) })), now !== 'none' && { clear: true, label: 'Clear', run: () => run('none') }];
 
 // ---- small choices remembered in this browser
 let saved = { rail: true };
