@@ -108,12 +108,9 @@ function projectFields(b) {
   for (const k of ['pinned', 'muted', 'inactive', 'restricted']) if (b[k] !== undefined) o[k] = !!b[k];
   if (b.look !== undefined) o.look = /^(picture|art|glass|photos|play|silk)$/.test(b.look) ? b.look : null;
   if (b.art !== undefined) { if (b.art && (b.art.length > 65_000 || !/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.art))) throw oops("That picture can't be used as a cover."); o.art = b.art || null; }
-  if (b.note !== undefined) o.note = String(b.note ?? '').trim().slice(0, 600);
-  if (b.due !== undefined) o.due = Number.isSafeInteger(b.due) ? b.due : null;
-  if (b.links !== undefined) o.links = b.links ? { comments: !!b.links.comments, approve: !!b.links.approve, download: !!b.links.download } : null;
   return o;
 }
-const projectInfo = (p) => ({ id: p.id, name: p.name, note: p.note || '', due: p.due ?? null, restricted: !!p.restricted, links: p.links ?? null });
+const projectInfo = (p) => ({ id: p.id, name: p.name, restricted: !!p.restricted });
 const place = (projectId, folderId) => { project(projectId); if (!folderId) return null; if (folder(folderId).project_id !== projectId) throw oops('That folder belongs to another project.'); return folderId; };
 const addFolder = (project_id, parent_id, name) => save('folders', { id: newId(), project_id, parent_id, name: title(name, 'The folder name'), created_at: Date.now(), deleted_at: null });
 
@@ -201,7 +198,7 @@ const routes = [
   // A copy starts with the same folders and settings, and no files.
   ['POST /projects/:/copy', async ([id]) => {
     editor();
-    const { id: _, ...p } = project(id), made = await save('projects', { ...p, id: newId(), name: `${p.name} copy`.slice(0, 200), pinned: false, inactive: false, due: null, created_at: Date.now(), deleted_at: null });
+    const { id: _, ...p } = project(id), made = await save('projects', { ...p, id: newId(), name: `${p.name} copy`.slice(0, 200), pinned: false, inactive: false, created_at: Date.now(), deleted_at: null });
     const copy = async (from, to) => { for (const f of all('folders', (x) => x.project_id === id && (x.parent_id ?? null) === from && !x.deleted_at)) await copy(f.id, (await addFolder(made.id, to, f.name)).id); };
     await copy(null, null);
     return { id: made.id, name: made.name };
@@ -281,7 +278,7 @@ const routes = [
     editor();
     const a = b.asset_id ? file(b.asset_id) : null, f = !a && b.folder_id ? folder(b.folder_id) : null, p = project(a?.project_id ?? f?.project_id ?? b.project_id);
     if (!a && !f) throw oops("A whole project can't be shared. Share a folder or a file inside it.");
-    if (p.restricted) throw oops('This project is private. Turn that off in Project settings to share from it.');
+    if (p.restricted) throw oops('This project is locked. Unlock it in Project settings to share from it.');
     return shareJson(await save('shares', {
       id: newId(), token: newId() + newId(), title: (a ?? f).name, project_id: p.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
       pw: null, expires_at: null, allow_download: false, allow_comments: true, allow_approve: true, created_at: Date.now(), ...(await shareFields(b)),

@@ -84,7 +84,7 @@ const P = {
   file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
   audio: '<path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/>',
   up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', down: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
-  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/>', archive: '<path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/>', day: '<path d="M5 6h14v14H5zM5 10.5h14M9 3.5V7M15 3.5V7"/>', image: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4.5 16.5l4.5-4 3.5 3 3-2.5 4 3.5M15.5 9.5h.01"/>', move: '<path d="M4 12h15M13 6l6 6-6 6"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/>', archive: '<path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/>', image: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4.5 16.5l4.5-4 3.5 3 3-2.5 4 3.5M15.5 9.5h.01"/>', move: '<path d="M4 12h15M13 6l6 6-6 6"/>',
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v5"/>',
   link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>',
@@ -209,12 +209,6 @@ export function AssetCard({ a, base, href, menu, drag, note }) {
     <div class="card-body"><h3 title=${a.name}>${a.name}</h3>${menu}
       <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
   </article>`;
-}
-// "Due tomorrow" and so on. `soon` is true from three days before.
-export function dueText(due) {
-  const day = (t) => new Date(new Date(t).toDateString()), n = Math.round((day(due) - day(Date.now())) / 86_400_000);
-  const text = n < -1 ? `${-n} days late` : n === -1 ? 'Due yesterday' : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : n <= 7 ? `Due in ${n} days` : `Due ${new Date(due).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(new Date(due).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })}`;
-  return { text, soon: n <= 3 };
 }
 // Cover art for projects and folders: [file, name, the shade behind the title].
 export const COVERS = [['glass', 'Glass folder', '#07382a'], ['photos', 'Photos', '#0b4a2c'], ['play', 'Play', '#0a1a13'], ['silk', 'Golden silk', '#6b4606']];

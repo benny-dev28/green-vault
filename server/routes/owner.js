@@ -66,14 +66,11 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
 
   // Projects. Settings that are never searched on live together in one column.
   const extra = (p) => JSON.parse(p.extra);
-  const projectInfo = (p) => { const x = extra(p); return { id: p.id, name: p.name, note: x.note || '', due: x.due ?? null, restricted: !!x.restricted, links: x.links ?? null }; };
+  const projectInfo = (p) => { return { id: p.id, name: p.name, restricted: !!extra(p).restricted }; };
   const projectExtra = (b) => {
     const o = {};
     for (const k of ['muted', 'inactive', 'restricted']) if (b[k] !== undefined) o[k] = !!b[k];
     if (b.art !== undefined) { if (b.art && (b.art.length > 65_000 || !/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.art))) throw bad("That picture can't be used as a cover."); o.art = b.art || null; }
-    if (b.note !== undefined) o.note = String(b.note ?? '').trim().slice(0, 600);
-    if (b.due !== undefined) o.due = Number.isSafeInteger(b.due) ? b.due : null;
-    if (b.links !== undefined) o.links = b.links ? { comments: !!b.links.comments, approve: !!b.links.approve, download: !!b.links.download } : null;
     return o;
   };
   r.get('/projects', (_req, res) => {
@@ -100,7 +97,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   r.post('/projects/:id/copy', (req, res) => {
     const p = model.project(req.params.id), id = newId(), name = `${p.name} copy`.slice(0, 200);
     db.tx(() => {
-      db.insert('projects', { id, name, created_at: Date.now(), deleted_at: null, look: p.look, extra: JSON.stringify({ ...extra(p), inactive: false, due: null }) });
+      db.insert('projects', { id, name, created_at: Date.now(), deleted_at: null, look: p.look, extra: JSON.stringify({ ...extra(p), inactive: false }) });
       const copy = (from, to) => { for (const f of db.all('SELECT * FROM folders WHERE project_id = ? AND parent_id IS ? AND deleted_at IS NULL', p.id, from)) { const made = newId(); db.insert('folders', { ...f, id: made, project_id: id, parent_id: to, created_at: Date.now() }); copy(f.id, made); } };
       copy(null, null);
     });
@@ -292,7 +289,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
     const a = b.asset_id ? model.asset(b.asset_id) : null, f = !a && b.folder_id ? model.folder(b.folder_id) : null;
     const project = model.project(a?.project_id ?? f?.project_id ?? b.project_id);
     if (!a && !f) throw bad("A whole project can't be shared. Share a folder or a file inside it.");
-    if (extra(project).restricted) throw bad('This project is private. Turn that off in Project settings to share from it.');
+    if (extra(project).restricted) throw bad('This project is locked. Unlock it in Project settings to share from it.');
     res.json(shareJson(db.insert('shares', {
       id: newId(), token: newId(18), title: (a ?? f).name, project_id: project.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
       password_hash: null, expires_at: null, allow_download: 0, allow_comments: 1, allow_approve: 1, views: 0, last_viewed_at: null, created_at: Date.now(), ...shareFields(b),

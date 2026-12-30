@@ -81,17 +81,14 @@ test('projects, nested folders and moves', async () => {
   assert.equal(before.pinned, false); assert.equal(before.look, null);
   await owner('PATCH', `/api/projects/${project.id}`, { pinned: true, look: 'silk' });
   assert.deepEqual([(await seen()).pinned, (await seen()).look, (await seen()).name], [true, 'silk', before.name]);
-  // Whole projects are never shared; a private project pauses its links; a copy brings folders and settings, not files.
+  // Whole projects are never shared; a locked project closes its links; a copy brings folders and settings, not files.
   assert.equal((await owner('POST', '/api/shares', { project_id: project.id })).status, 400);
   assert.equal((await owner('PATCH', `/api/projects/${project.id}`, { art: 'data:text/html;base64,AAAA' })).status, 400);
-  const due = Date.now() + 5e8;
-  await owner('PATCH', `/api/projects/${project.id}`, { note: ' For Mara ', due, links: { download: true }, muted: true });
-  assert.deepEqual([(await seen()).note, (await seen()).due, (await seen()).links, (await seen()).muted], ['For Mara', due, { comments: false, approve: false, download: true }, true]);
   const made = (await owner('POST', `/api/projects/${project.id}/copy`)).json, copied = (await owner('GET', `/api/projects/${made.id}/contents`)).json;
-  assert.equal(copied.project.note, 'For Mara'); assert.equal(copied.project.due, null); assert.ok(copied.folders.length > 0);
+  assert.ok(copied.folders.length > 0);
   assert.equal((await owner('GET', '/api/projects')).json.projects.find((p) => p.id === made.id).files, 0);
   await owner('POST', `/api/trash/project/${made.id}`); await owner('DELETE', `/api/trash/project/${made.id}`);
-  await owner('PATCH', `/api/projects/${project.id}`, { muted: false, links: null, note: '', due: null });
+  await owner('PATCH', `/api/projects/${project.id}`, { muted: false });
   await owner('PATCH', `/api/projects/${project.id}`, { pinned: false, look: '<b>' });
   assert.deepEqual([(await seen()).pinned, (await seen()).look], [false, null]);
   assert.equal((await owner('GET', `/api/projects/${project.id}/contents`)).json.folders[0].items, 1);
