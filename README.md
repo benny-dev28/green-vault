@@ -118,6 +118,14 @@ Big videos upload in two steps: a light 540p copy first, so they can be watched 
 
 On Supabase's free plan each file can be up to 50 MB and the vault about 1 GB.
 
+**More room** (optional): new files can go to a private Cloudflare R2 bucket named `green-vault` instead. Give the Supabase project three secrets: `R2_URL` (the S3 endpoint), `R2_KEY` and `R2_SECRET` (an R2 API token with Object Read & Write on that bucket). In the bucket's CORS policy, allow the site's address to `GET`, `HEAD` and `PUT` with any header:
+
+```json
+[{"AllowedOrigins":["https://greenvault27.github.io"],"AllowedMethods":["GET","HEAD","PUT"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]
+```
+
+`supabase/functions/files` signs a link for each file and counts its size first, so the total stays under `big_whole` in `private.settings` (9.5 GB, a little below what R2 gives for free). `big_room` is each account's share and `big_others` what everyone besides the first account gets together. Files stored before the bucket was added stay where they are and keep working. Take care not to remove the secrets afterwards.
+
 ## Tests
 
 ```bash

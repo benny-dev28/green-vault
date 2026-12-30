@@ -1,6 +1,7 @@
 // Answers for people who open a review link. They have no account, so every request is checked here:
 // is the link still on, is the password right, and is the thing asked for inside what was shared?
 // deno-lint-ignore-file no-explicit-any
+import { download, isBig, watch } from '../_shared/files.ts';
 import { isEmail, mailReady, sendMail, SITE } from '../_shared/mail.ts';
 
 const cors = {
@@ -36,6 +37,17 @@ const one = async (owner: string, kind: string, id: string) => (/^[\w-]{1,64}$/.
 const save = (owner: string, kind: string, id: string, data: unknown) => call('/rest/v1/items?on_conflict=owner,kind,id', {
   method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ owner, kind, id, data, updated_at: new Date().toISOString() }),
 });
+
+// Links to stored files, by id. Files are in one of two places, and the id says which.
+async function links(owner: string, ids: string[], seconds: number) {
+  const out = new Map<string, string>(), old = ids.filter((id) => !isBig(id)), jobs: Promise<unknown>[] = ids.filter(isBig).map(async (id) => out.set(id, await watch(`${owner}/${id}`, seconds)));
+  for (let i = 0; i < old.length; i += 200) jobs.push((async () => {
+    const part = old.slice(i, i + 200), r = await call('/storage/v1/object/sign/vault', { method: 'POST', body: JSON.stringify({ expiresIn: seconds, paths: part.map((x) => `${owner}/${x}`) }) });
+    r.forEach((x: any, n: number) => x.signedURL && out.set(part[n], `/storage/v1${x.signedURL}`));
+  })());
+  await Promise.all(jobs);
+  return out;
+}
 
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (n) => n.toString(16).padStart(2, '0')).join('');
@@ -193,13 +205,9 @@ async function answer(req: any, ip: string) {
 
   async function cards(fs: any[]) {
     if (!fs.length) return [];
-    const ids = fs.flatMap((f) => [blobOf(last(f)), last(f).thumb, last(f).clip]).filter(Boolean), url = new Map<string, string>();
+    const ids = fs.flatMap((f) => [blobOf(last(f)), last(f).thumb, last(f).clip]).filter(Boolean); let url = new Map<string, string>();
     const wanted = fs.map((f) => last(f).id), counts = new Map<string, number>(), jobs: Promise<unknown>[] = [];
-    for (let i = 0; i < ids.length; i += 200) jobs.push((async () => {
-      const part = ids.slice(i, i + 200);
-      const r = await call('/storage/v1/object/sign/vault', { method: 'POST', body: JSON.stringify({ expiresIn: HOURS * 3600, paths: part.map((x) => `${owner}/${x}`) }) });
-      r.forEach((x: any, n: number) => x.signedURL && url.set(part[n], `/storage/v1${x.signedURL}`));
-    })());
+    jobs.push(links(owner, ids, HOURS * 3600).then((x) => { url = x; }));
     for (let i = 0; i < wanted.length; i += 100) jobs.push((async () => {
       for (const c of await list(owner, 'comments', `&data->>version_id=in.(${wanted.slice(i, i + 100).join(',')})`)) if (!c.resolved && !c.parent_id) counts.set(c.version_id, (counts.get(c.version_id) ?? 0) + 1);
     })());
@@ -221,19 +229,16 @@ async function answer(req: any, ip: string) {
     const add = (f: any, path: string[]) => { const v = last(f); out.push({ path, name: f.name, filename: v.filename, saved_ext: v.saved_ext, size: v.size, date: v.created_at, blob: blobOf(v) }); };
     const walk = (id: any, path: string[], deep: number) => { inside(id).forEach((f) => add(f, path)); if (deep < 60) kids(id).forEach((k) => walk(k.id, [...path, k.name], deep + 1)); };
     if (share.asset_id) files.forEach((f) => add(f, [])); else walk(at, [], 0);
-    for (let i = 0; i < out.length; i += 200) {
-      const part = out.slice(i, i + 200), r = await call('/storage/v1/object/sign/vault', { method: 'POST', body: JSON.stringify({ expiresIn: 3600, paths: part.map((f) => `${owner}/${f.blob}`) }) });
-      part.forEach((f, n) => { if (!r[n]?.signedURL) throw new Stop(404, `“${f.name}” can't be downloaded right now. Try again.`); f.url = `/storage/v1${r[n].signedURL}`; delete f.blob; });
-    }
+    const url = await links(owner, out.map((f) => f.blob), 3600);
+    for (const f of out) { f.url = url.get(f.blob); if (!f.url) throw new Stop(404, `“${f.name}” can't be downloaded right now. Try again.`); delete f.blob; }
     return { files: out };
   };
   // Up to three things to picture a folder by, all of them inside what was shared.
   const folderCard = async (f: any) => {
     const mine = inside(f.id), subs = folderRows.filter((x) => x.parent_id === f.id && !x.deleted_at).length;
     const faces = [...mine].sort((a, b) => Number(!!last(b).thumb) - Number(!!last(a).thumb) || b.updated_at - a.updated_at).slice(0, 3).map(last), pics = faces.map((v) => v.thumb).filter(Boolean);
-    const signed = pics.length ? await call('/storage/v1/object/sign/vault', { method: 'POST', body: JSON.stringify({ expiresIn: HOURS * 3600, paths: pics.map((x) => `${owner}/${x}`) }) }) : [];
-    const link = (v: any) => { const u = v.thumb && signed[pics.indexOf(v.thumb)]?.signedURL; return u && `/storage/v1${u}`; };
-    return { id: f.id, name: f.name, parent_id: f.parent_id, items: mine.length + subs, peek: [...faces.map((v) => ({ kind: v.kind, version: { id: v.id, thumb: v.thumb, thumb_url: link(v) } })), ...Array(subs).fill({ kind: 'folder' })].slice(0, 3) };
+    const url = await links(owner, pics, HOURS * 3600);
+    return { id: f.id, name: f.name, parent_id: f.parent_id, items: mine.length + subs, peek: [...faces.map((v) => ({ kind: v.kind, version: { id: v.id, thumb: v.thumb, thumb_url: v.thumb && url.get(v.thumb) } })), ...Array(subs).fill({ kind: 'folder' })].slice(0, 3) };
   };
   const contents = async (at: any) => {
     if (share.asset_id) return { crumbs: [], folders: [], assets: await cards([...files.values()]) };
@@ -283,6 +288,7 @@ async function answer(req: any, ip: string) {
     if (!share.allow_download) throw new Stop(403, "This link doesn't allow downloads.");
     const v = last(byVersion(m[1]));
     const name = v.saved_ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + v.saved_ext : v.filename;
+    if (isBig(blobOf(v))) return { url: await download(`${owner}/${blobOf(v)}`, name) };
     const r = await call(`/storage/v1/object/sign/vault/${owner}/${blobOf(v)}`, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) });
     return { url: `/storage/v1${r.signedURL}&download=${encodeURIComponent(name)}` };
   }

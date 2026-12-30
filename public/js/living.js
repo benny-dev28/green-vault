@@ -94,7 +94,7 @@ document.addEventListener('visibilitychange', wake);
 
 async function squareOf(src) {
   let img;
-  if (src.startsWith('data:')) { img = new Image(); img.src = src; await img.decode(); } else { const r = await fetch(src); if (!r.ok) throw new Error('no picture'); img = await createImageBitmap(await r.blob()); }
+  if (src.startsWith('data:')) { img = new Image(); img.src = src; await img.decode(); } else { const r = await fetch(src, { cache: 'no-store' }); if (!r.ok) throw new Error('no picture'); img = await createImageBitmap(await r.blob()); }
   const c = Object.assign(document.createElement('canvas'), { width: 720, height: 720 }), g = c.getContext('2d'), side = Math.min(img.width, img.height);
   g.imageSmoothingQuality = 'high'; g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 720, 720);
   return c;
