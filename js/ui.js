@@ -1,5 +1,6 @@
 import { html, useState, useEffect, useRef } from '../vendor/preact.js';
 import { api, fileUrl, toHref, navigate } from './backend.js';
+import { Living } from './living.js';
 export * from '../vendor/preact.js';
 export * from './backend.js';
 
@@ -84,6 +85,7 @@ const P = {
   grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>', list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>', sort: '<path d="M4 6h16M4 12h10M4 18h5"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
   pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
+  tree: '<rect x="3.500" y="4" width="17" height="16" rx="3"/><path d="M10 4v16M5.800 8.500h1.700M5.800 12h1.700M5.800 15.500h1.700"/>', film: '<rect x="3.500" y="6" width="12" height="12" rx="2.500"/><path d="M15.500 10.500l5-3v9l-5-3"/>', swap: '<path d="M8 10l4-4 4 4M8 14l4 4 4-4"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
   audio: '<path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/>',
@@ -165,7 +167,7 @@ export function place(el) {
 // An item is a button. With `icon` it gets one, `line` draws a rule above it, and `flip` makes it a switch
 // that leaves the menu open.
 export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn', head }) {
-  const [open, set] = useState(false), ref = useRef();
+  const [open, show] = useState(false), [into, setInto] = useState(null), ref = useRef(), set = (on) => { show(on); setInto(null); };
   useEffect(() => {
     if (!open) return;
     const off = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !ref.current?.contains(e.target)) set(false); };
@@ -174,7 +176,7 @@ export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn', 
   }, [open]);
   return html`<div class="menu" ref=${ref}>
     <button class=${cls} aria-label=${label} aria-expanded=${open} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); set(!open); }}>${children || html`<${Icon} i=${icon} />`}</button>
-    ${open && html`<div class=${`menu-list ${items.some((it) => it?.pill) ? 'labels' : ''}`} ref=${place}>${head && html`<p class="menu-head">${head}</p>`}${items.filter(Boolean).map((it) => html`${it.line && html`<hr />`}<button class=${it.pill ? `label s-${it.pill}` : it.clear ? 'clear' : it.danger ? 'danger' : ''} aria-current=${it.pill && it.on ? 'true' : undefined} role=${it.flip ? 'switch' : undefined} aria-checked=${it.flip ? !!it.on : undefined} onClick=${(e) => { e.stopPropagation(); if (!it.flip) set(false); it.run(); }}>${it.icon && html`<${Icon} i=${it.icon} size="17" />`}<span>${it.label}</span>${it.count > 0 && html`<small>${it.count}</small>`}${it.pill ? '' : it.flip ? html`<i class="flip"></i>` : it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
+    ${open && html`<div class=${`menu-list ${items.some((it) => it?.pill) ? 'labels' : ''}`} key=${into ? into.label : 'top'} ref=${place}>${into ? html`<button class="menu-back" onClick=${(e) => { e.preventDefault(); e.stopPropagation(); setInto(null); }}><${Icon} i="left" size="16" /><span>${into.label}</span></button>` : head && html`<p class="menu-head">${head}</p>`}${(into ? into.into : items).filter(Boolean).map((it) => it.title ? html`<p class="menu-head">${it.title}</p>` : html`${it.line && html`<hr />`}<button class=${it.pill ? `label s-${it.pill}` : it.clear ? 'clear' : it.danger ? 'danger' : ''} aria-current=${it.pill && it.on ? 'true' : undefined} role=${it.flip ? 'switch' : undefined} aria-checked=${it.flip ? !!it.on : undefined} onClick=${(e) => { e.stopPropagation(); if (it.into) { e.preventDefault(); return setInto(it); } if (!it.flip) set(false); it.run(); }}>${it.icon && html`<${Icon} i=${it.icon} size="17" />`}<span>${it.label}${it.tag && html`<em>${it.tag}</em>`}</span>${it.note && html`<small>${it.note}</small>`}${it.into && html`<${Icon} i="right" size="15" />`}${it.count > 0 && html`<small>${it.count}</small>`}${it.pill ? '' : it.flip ? html`<i class="flip"></i>` : it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
   </div>`;
 }
 
@@ -217,6 +219,8 @@ const dayOf = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric',
 export const factsOf = (a) => [a.where, dayOf(a.version.created_at), bytes(a.bytes ?? a.version.size)].filter(Boolean).join(' · ');
 export const Tick = ({ on, set, label }) => html`<label class="tick" title=${label}><input type="checkbox" checked=${on} aria-label=${label} onClick=${(e) => { e.stopPropagation(); set(e.target.checked, e.shiftKey); }} /></label>`;
 export const Picture = ({ v, base, size = 34, style, children }) => html`<div class="thumb" style=${style}>${v.thumb && fileUrl(base, 'thumb', v) ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size=${size} /></span>`}${children}</div>`;
+// The name of an icon, shown beside it while the mouse is over it.
+export const Tip = ({ children, k }) => html`<i class="tip" aria-hidden="true"><b>${children}</b>${k && html`<kbd>${k}</kbd>`}</i>`;
 // The watermark: the first letter of the owner's name in a circle. It scales with whatever it sits on.
 export const Mark = ({ name }) => html`<svg class="wmark" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.500" /><text x="20" y="27" text-anchor="middle">${([...String(name).trim()][0] || 'G').toUpperCase()}</text></svg>`;
 // A file. The owner's pages add a tick box, a status and a menu; clients see their own verdict on it.
@@ -256,7 +260,7 @@ const MOVING = {
   silk: () => [0, 1, 2, 3, 4].map((n) => layer(`silk-${n}`, `s${n}`)),
 };
 export const Art = ({ look, still, id = '' }) => html`<img class="cover-pic" src=${coverFile(COVERS[look][0])} alt="" draggable=${false} />${!still && html`<span class="scene ${COVERS[look][0]}" aria-hidden="true" style=${{ '--late': `${-(mix(id) % 30)}s` }}>${MOVING[COVERS[look][0]]()}</span>`}`;
-export const Cover = ({ id, look, picture, name, sub, chips }) => html`<div class="cover" style=${{ '--shade': picture ? '#06120e' : COVERS[look][2] }}>${picture ? html`<img class="cover-pic" src=${picture} alt="" loading="lazy" />` : html`<${Art} id=${id} look=${look} />`}
+export const Cover = ({ id, look, picture, name, sub, chips }) => html`<div class="cover" style=${{ '--shade': picture ? '#06120e' : COVERS[look][2] }}>${picture ? html`<${Living} src=${picture} id=${id} />` : html`<${Art} id=${id} look=${look} />`}
       ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="14" /></span>`)}</span>`}
       <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>`;
 export const Tile = ({ foot, href, menu, cls = '', drop, ...cover }) => html`<article class="card tile ${cls}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${cover.name} />

@@ -1,5 +1,6 @@
 // The review screen, used by both the owner and clients. `base` is the API prefix.
 import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, Mark, clock, timecode, ago, bytes, fail, toast, go, fileUrl, download, prefs } from './ui.js';
+import { downloadChoices } from './actions.js';
 
 const saved = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch { /* private mode */ } return ''; };
 
@@ -65,7 +66,7 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
         <button class="icon-btn" aria-label="Previous file" disabled=${!prev} onClick=${() => go(hrefFor(prev))}><${Icon} i="left" size="18" /></button>
         <button class="icon-btn" aria-label="Next file" disabled=${!next} onClick=${() => go(hrefFor(next))}><${Icon} i="right" size="18" /></button></nav>
       <span class="grow"></span>
-      ${perms.download && html`<button class="icon-btn" aria-label="Download" title=${`Download, ${bytes(v.size)}`} onClick=${() => download(base, v).catch(fail)}><${Icon} i="down" /></button>`}
+      ${perms.download && (downloadChoices(v, base) ? html`<${Menu} label="Download" icon="down" cls="icon-btn down-btn" items=${downloadChoices(v, base)} />` : html`<button class="icon-btn" aria-label="Download" title=${`Download, ${bytes(v.size)}`} onClick=${() => download(base, v).catch(fail)}><${Icon} i="down" /></button>`)}
       ${owner ? owner({ a, v, refresh }) : html`<${Decision} ...${{ a, base, perms, refresh }} />`}
     </header>
     <div class="stage" ref=${box}>

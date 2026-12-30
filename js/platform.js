@@ -3,7 +3,7 @@
 import { SUPABASE_URL, SUPABASE_KEY, GOOGLE_CLIENT_ID } from '../config.js';
 
 export const claudeTags = false;
-export const limits = { file: 50 * 1024 ** 2, target: 44e6, any: true, quick: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
+export const limits = { file: 50 * 1024 ** 2, target: 44e6, art: 130_000, any: true, quick: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
 export const signedOut = 'Please log in.';
 const QUOTA = 1e9, DAY = 2 * 86_400;
 let used = 0;

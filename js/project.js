@@ -1,20 +1,21 @@
 // Project settings. A project is a folder on Home, so there is little to set: its name, its cover, and a lock.
-import { html, api, useState, useRef, useLoad, Icon, Loading, Dialog, Art, Cover, COVERS, scenes, coverOf, bytes, plural, toast, fileUrl, shares } from './ui.js';
+import { html, api, useState, useRef, useLoad, Icon, Loading, Dialog, Art, Cover, COVERS, scenes, coverOf, bytes, plural, toast, fileUrl, shares, ART_MAX } from './ui.js';
 
 const thumbOf = (p) => p.cover && fileUrl('', 'thumb', { id: p.cover, thumb: p.cover });
 export const pictureOf = (p) => (p.look === 'art' ? p.art : p.look === 'picture' ? thumbOf(p) : null) || null;
 
-// Makes a small square picture out of any image, small enough to keep with the project.
+// Makes a square picture of at most 720 by 720 out of any image, small enough to keep with the project. The image
+// itself is never kept.
 async function squarePicture(file) {
   let img;
   try { img = await createImageBitmap(file); } catch { throw new Error("That picture can't be opened here. Try a JPG or PNG."); }
   const side = Math.min(img.width, img.height);
-  for (const [px, q] of [[560, 0.84], [480, 0.78], [400, 0.7], [320, 0.6]]) {
+  for (const [px, q] of [[720, 0.84], [720, 0.76], [720, 0.66], [640, 0.6], [560, 0.6], [480, 0.6], [360, 0.55]]) {
     const c = Object.assign(document.createElement('canvas'), { width: px, height: px }), x = c.getContext('2d');
-    x.fillStyle = '#131a17'; x.fillRect(0, 0, px, px);
+    x.imageSmoothingQuality = 'high'; x.fillStyle = '#131a17'; x.fillRect(0, 0, px, px);
     x.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, px, px);
-    const url = c.toDataURL('image/jpeg', q);
-    if (url.length < 64_000) return url;
+    const webp = c.toDataURL('image/webp', q), url = webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/jpeg', q); // some browsers only make JPG
+    if (url.length < ART_MAX) return url;
   }
   throw new Error('That picture is too detailed. Try another one.');
 }
@@ -38,7 +39,7 @@ function Panel({ p, auto, onClose }) {
     if (!o.name.trim()) return setErr('Give the project a name.');
     setBusy(true);
     try {
-      await api(`/projects/${p.id}`, { method: 'PATCH', body: { name: o.name, look: o.look, restricted: o.restricted, ...(o.art !== p.art && { art: o.art }) } });
+      await api(`/projects/${p.id}`, { method: 'PATCH', body: { name: o.name, look: o.look, restricted: o.restricted, ...(o.look !== 'art' ? { art: null } : o.art !== p.art && { art: o.art }) } });
       dispatchEvent(new Event('data')); onClose(); toast('Project saved');
     } catch (x) { setErr(x.message); setBusy(false); }
   };
@@ -47,7 +48,7 @@ function Panel({ p, auto, onClose }) {
     <${Cover} id=${p.id} look=${look} picture=${picture} name=${o.name || 'Untitled'} sub=${p.files ? `${plural(p.files, 'file')} · ${bytes(p.bytes)}` : 'Empty'} chips=${o.restricted ? [['lock', 'Locked']] : []} />
     <div class="swatches" role="group" aria-label="Cover">${COVERS.map(([key, label], i) => swatch(label, !picture && i === look, () => set({ look: key }), html`<${Art} still look=${i} />`))}
       ${mine && swatch('A picture from this project', o.look === 'picture', () => set({ look: 'picture' }), html`<img class="cover-pic" src=${mine} alt="" />`)}
-      ${o.art && swatch('Your image', o.look === 'art', () => set({ look: 'art' }), html`<img class="cover-pic" src=${o.art} alt="" />`)}
+      ${o.art && html`<span class="own-pic">${swatch('Your image', o.look === 'art', () => set({ look: 'art' }), html`<img class="cover-pic" src=${o.art} alt="" />`)}<button type="button" class="drop-pic" aria-label="Remove your image" title="Remove your image" onClick=${() => set({ art: null, look: o.look === 'art' ? null : o.look })}><${Icon} i="x" size="11" /></button></span>`}
       <button type="button" class="swatch add" onClick=${() => pick.current.click()}><${Icon} i="image" size="18" />${o.art ? 'Change image' : 'Add image'}</button></div>
     <input ref=${pick} type="file" class="art-file" accept="image/*" hidden onChange=${upload} />
     <label class="field">Name<input value=${o.name} maxlength="200" onInput=${(e) => set({ name: e.target.value })} /></label>

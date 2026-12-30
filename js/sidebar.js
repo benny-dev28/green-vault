@@ -1,5 +1,5 @@
 // The sidebar and the places it leads to: search, notifications, settings and upload.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Status, bytes, ago, clock, plural, fail, toast, go, hosted, fileUrl, Logo, Wordmark, prefs, setPref, account, claudeTags, shares } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Status, Tip, bytes, ago, clock, plural, fail, toast, go, hosted, fileUrl, Logo, Wordmark, prefs, setPref, account, claudeTags, shares } from './ui.js';
 import { addTree } from './upload.js';
 
 const TINTS = ['#2fc87a', '#5aa9f8', '#f2a65a', '#c792ea', '#f2788f', '#4fc7c7', '#d9c24f'];
@@ -9,15 +9,15 @@ export const Badge = ({ name, id, round }) => html`<span class="badge ${round ? 
 export function Sidebar({ path, me, newProject, search, pick }) {
   const [kind, id] = path;
   const { data } = useLoad(() => api('/projects'), []);
-  const item = (href, icon, label, on, extra) => html`<${Link} href=${href} class="side-item" title=${label} aria-current=${on ? 'page' : undefined}><${Icon} i=${icon} /><span>${label}</span>${extra}<//>`;
+  const item = (href, icon, label, on, extra) => html`<${Link} href=${href} class="side-item" aria-label=${label} aria-current=${on ? 'page' : undefined}><${Icon} i=${icon} /><span>${label}</span>${extra}<${Tip}>${label}<//><//>`;
   const full = me.max ? Math.min(100, (me.used / me.max) * 100) : 0;
   return html`<aside class="side" aria-label="Main menu">
     <div class="side-head"><${Link} href="/" class="brand" aria-label="Green Vault home"><${Logo} /><${Wordmark} /><//>
-      <button class="icon-btn fold" aria-label=${prefs().rail ? 'Widen the sidebar' : 'Narrow the sidebar'} onClick=${() => setPref('rail', !prefs().rail)}><${Icon} i="panel" /></button></div>
-    ${me.edit && html`<${Menu} label="Upload" cls="btn primary side-up" items=${[{ label: 'Files', run: () => pick(false) }, { label: 'A whole folder', run: () => pick(true) }]}><${Icon} i="up" size="18" /><span>Upload</span><//>`}
+      <button class="icon-btn fold" aria-label=${prefs().rail ? 'Widen the sidebar' : 'Narrow the sidebar'} onClick=${() => setPref('rail', !prefs().rail)}><${Icon} i="panel" /><${Tip}>Show names<//></button></div>
+    ${me.edit && html`<${Menu} label="Upload" cls="btn primary side-up" items=${[{ label: 'Files', run: () => pick(false) }, { label: 'A whole folder', run: () => pick(true) }]}><${Icon} i="up" size="18" /><span>Upload</span><${Tip}>Upload<//><//>`}
     <nav class="side-main">
       ${item('/', 'home', 'Home', !kind)}
-      <button class="side-item find" title="Search" onClick=${search}><${Icon} i="search" /><span>Search</span><kbd>/</kbd></button>
+      <button class="side-item find" aria-label="Search" onClick=${search}><${Icon} i="search" /><span>Search</span><kbd>/</kbd><${Tip} k="/">Search<//></button>
       ${item('/notifications', 'bell', 'Notifications', kind === 'notifications', me.unseen > 0 && html`<b class="pill" aria-label=${`${me.unseen} new`}>${Math.min(99, me.unseen)}</b>`)}
       ${shares && item('/links', 'link', 'Share links', kind === 'links')}
       ${item('/settings', 'gear', 'Settings', kind === 'settings')}
@@ -27,7 +27,7 @@ export function Sidebar({ path, me, newProject, search, pick }) {
         ${data && !data.projects.length && html`<p class="muted">No projects yet</p>`}</nav></div>
     <div class="side-foot">
       ${me.edit && item('/trash', 'trash', 'Trash', kind === 'trash')}
-      <${Link} href="/settings" class="side-item me" title=${me.name || 'Settings'}><${Badge} name=${me.name || 'You'} id="me" /><span>${me.name || 'You'}</span><//>
+      <${Link} href="/settings" class="side-item me" aria-label=${`${me.name || 'You'}, settings`}><${Badge} name=${me.name || 'You'} id="me" /><span>${me.name || 'You'}</span><${Tip}>${me.name || 'You'}<//><//>
       ${me.edit && html`<${Link} href="/settings" class="meter" title="Storage">${me.max ? html`<i><b style=${{ width: `${full}%` }}></b></i>` : ''}<small>${bytes(me.used)} ${me.max ? `of ${bytes(me.max)} used` : 'stored'}</small><//>`}
       ${claudeTags && html`<div class="side-people"><claude-people></claude-people><claude-share hidden><button class="btn small"><${Icon} i="link" size="17" /><span>Share vault</span></button></claude-share></div>`}
     </div></aside>`;
