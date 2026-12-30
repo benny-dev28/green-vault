@@ -1,4 +1,4 @@
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, Tile, Art, scenes, coverOf, setPref, Status, statusItems, bytes, ago, plural, fail, toast, go, hosted, download, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, Tile, Art, scenes, coverOf, setPref, STATUS, statusItems, bytes, ago, plural, fail, toast, go, hosted, download, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
 import { addFiles, addTree, uploadDone, UploadTray, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { ProjectSettings, pictureOf } from './project.js';
@@ -156,7 +156,7 @@ function Asset({ id, setDialog, close, me, openShare }) {
     const f = a.crumbs.at(-1), href = f ? `/p/${a.project.id}/f/${f.id}` : `/p/${a.project.id}`;
     const trail = [{ href: '/', name: 'Projects' }, { href: `/p/${a.project.id}`, name: a.project.name }, ...a.crumbs.map((c) => ({ href: `/p/${a.project.id}/f/${c.id}`, name: c.name }))];
     if (back.href !== href || back.trail?.length !== trail.length) queueMicrotask(() => setBack({ href, label: f?.name ?? a.project.name, trail }));
-    return html`<${Menu} label="Status" cls="btn small" items=${statusItems(a.status, (k) => patch(`/assets/${a.id}`, { status: k }).then(refresh, fail))}><${Status} s=${a.status} /><//>
+    return html`<${Menu} label="Status" cls=${`stat label s-${a.status}`} items=${statusItems(a.status, (k) => patch(`/assets/${a.id}`, { status: k }).then(refresh, fail))}><span>${a.status === 'none' ? 'Set status' : STATUS[a.status]}</span><${Icon} i="fold" size="13" /><//>
       ${shares && html`<button class="btn small primary" onClick=${() => openShare(a.project, { asset_id: a.id })}><${Icon} i="link" size="17" />Share</button>`}
       <${Menu} label="More" items=${[{ icon: 'up', label: 'Upload new version', run: () => pick.current.click() },
         { icon: 'pen', label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename" label="Name" value=${a.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/assets/${a.id}`, { name }).then(refresh)} />`) },
