@@ -1,5 +1,5 @@
 // Things several pages do to projects, folders and files.
-import { api, go, toast, fail, useState, useRef, plural, toHref, downloadZip, download, working, copyText, bytes, downloadSmaller } from './ui.js';
+import { api, go, toast, fail, useState, useRef, plural, toHref, downloadZip, download, working, copyText, bytes, downloadSmaller, account } from './ui.js';
 import { sizesOf, NAMES } from './sizes.js';
 import { readDrop } from './upload.js';
 
@@ -24,9 +24,14 @@ export const trash = async (type, x, refresh, after) => {
 };
 export const trashAll = (list) => each(list, (x) => api(`/trash/${x.type}/${x.id}`, { method: 'POST' }), [`${plural(list.length, 'item')} moved to trash`, { label: 'Undo', run: () => each(list, (x) => api(`/trash/${x.type}/${x.id}/restore`, { method: 'POST' })) }]);
 
-// The plain link to something in the vault. It opens for whoever is logged in to it; share links are for everyone else.
+// The plain link to something in the vault. It asks for an account; share links don't.
 export const pathOf = (x) => (x.type === 'folder' ? `/p/${x.project_id}/f/${x.id}` : `/a/${x.id}`);
-export const copyLink = (x) => copyText(new URL(toHref(pathOf(x)), location.href).href, 'Link copied. It opens after logging in');
+export const copyLink = async (x) => {
+  if (!account) return copyText(new URL(toHref(pathOf(x)), location.href).href, 'Link copied. It opens after logging in');
+  const link = post('/shares', { member: true, [x.type === 'folder' ? 'folder_id' : 'asset_id']: x.id }).then((s) => s.url);
+  try { await link; } catch (e) { return fail(e); }
+  return copyText(link, 'Link copied. It opens for anyone with an account');
+};
 
 // Copies go next to the original unless a place is given: { project_id, folder_id, name }.
 export async function copyItems(list, to) {

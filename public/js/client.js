@@ -1,6 +1,7 @@
 // What clients see when they open a share link.
-import { html, api, useState, useEffect, useRef, useLoad, google, fail, toast, Link, Loading, Menu, Icon, AssetCard, FolderCard, plural, Logo, Wordmark, brandLook } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, google, fail, toast, Link, Loading, Menu, Icon, AssetCard, FolderCard, plural, Logo, Wordmark, brandLook, navigate } from './ui.js';
 import { Viewer } from './viewer.js';
+import { Auth } from './auth.js';
 import { downloadItems } from './actions.js';
 import { Looks } from './sidebar.js';
 
@@ -16,13 +17,16 @@ export function Client({ token, path }) {
     return () => { clearTimeout(t); google.hide(); };
   }, [!!ask]);
   const leave = () => { google.forget(); refresh(); };
-  if (!s) return html`<main class="gate"><${Loading} error=${error} /></main>`;
+  // Your own link leads to the thing itself.
+  useEffect(() => { if (s?.yours) { navigate(s.yours, true); location.reload(); } }, [s?.yours]);
+  if (!s || s.yours) return html`<main class="gate"><${Loading} error=${error} /></main>`;
+  if (s.member && !s.title) return html`<${Auth} onDone=${refresh} note=${`${s.from} shared something with you. Log in to open it.`} />`;
   if (s.signin) return html`<${SignIn} base=${base} from=${s.from} done=${refresh} />`;
   if (s.locked) return html`<${Unlock} base=${base} done=${refresh} />`;
   const [kind, id] = path;
   const asset = s.asset_id || (kind === 'a' && id);
   if (asset) {
-    return html`<div class="shell viewing client ${s.brand?.accent ? 'branded' : ''}" style=${brandLook(s.brand?.accent)}><${Viewer} id=${asset} base=${base} perms=${{ viewer: s.viewer, known: !!s.viewer, leave, askEmail: 'mail' in s, mail: s.mail, from: s.from, comments: s.allow_comments, approve: s.allow_approve, download: s.allow_download, mark: s.watermark && s.from }} hrefFor=${(x) => `${base}/a/${x}`} back=${{ href: base, label: s.title }} /></div>`;
+    return html`<div class="shell viewing client ${s.brand?.accent ? 'branded' : ''}" style=${brandLook(s.brand?.accent)}><${Viewer} id=${asset} base=${base} perms=${{ viewer: s.viewer, known: !!s.viewer, leave: s.member ? null : leave, askEmail: 'mail' in s, mail: s.mail, from: s.from, comments: s.allow_comments, approve: s.allow_approve, download: s.allow_download, mark: s.watermark && s.from }} hrefFor=${(x) => `${base}/a/${x}`} back=${{ href: base, label: s.title }} /></div>`;
   }
   return html`<${Browse} s=${s} base=${base} folder=${kind === 'f' ? id : null} />`;
 }
@@ -54,7 +58,7 @@ function Browse({ s, base, folder }) {
   if (!data) return html`<${Loading} error=${error} />`;
   const n = data.assets.length, ok = data.assets.filter((a) => a.status === 'approved').length;
   const name = data.crumbs.at(-1)?.name ?? s.title, zip = (f) => downloadItems([{ type: 'folder', id: f?.id ?? folder ?? '', name: f?.name ?? name }], base), any = n > 0 || data.folders.some((f) => f.items);
-  return html`<div class="shell client ${s.brand?.accent ? 'branded' : ''}" style=${brandLook(s.brand?.accent)}><header class="top"><span class="brand">${s.brand?.logo ? html`<img class="client-logo" src=${s.brand.logo} alt=${s.from} />` : html`<${Logo} /><${Wordmark} />`}</span><span class="grow"></span><span class="used">Shared by <span translate="no">${s.from}</span></span><${Looks} /></header>
+  return html`<div class="shell client ${s.brand?.accent ? 'branded' : ''}" style=${brandLook(s.brand?.accent)}><header class="top"><span class="brand">${s.brand?.logo ? html`<img class="client-logo" src=${s.brand.logo} alt=${s.from} />` : html`<${Logo} /><${Wordmark} />`}</span><span class="grow"></span><span class="used">Shared by <span translate="no">${s.from}</span></span>${s.member && html`<a class="btn small" href=${location.pathname}>My vault</a>`}<${Looks} /></header>
     ${s.brand?.header && html`<div class="client-head" style=${{ backgroundImage: `url(${s.brand.header})` }}><h2 translate="no">${s.title}</h2></div>`}
     <main class="page library shape-wide"><header class="lib-bar"><nav class="trail" aria-label="Where you are">${folder && html`<${Link} href=${base} class="step" translate="no">${s.title}<//><span class="slash">/</span>${data.crumbs.slice(0, -1).map((c) => html`<${Link} key=${c.id} href="${base}/f/${c.id}" class="step" translate="no">${c.name}<//><span class="slash">/</span>`)}`}<h1 class="step now" translate="no">${name}</h1></nav><span class="grow"></span>${s.allow_download && any && html`<button class="btn" onClick=${() => zip()}><${Icon} i="down" size="17" /><span>Download all</span></button>`}</header>${n > 0 && html`<p class="muted">${s.allow_approve ? `${ok} of ${plural(n, 'file')} approved` : plural(n, 'file')}</p>`}
       ${!n && !data.folders.length && html`<div class="blank"><h2>Nothing here yet</h2><p>${s.from} hasn't added files to this review.</p></div>`}

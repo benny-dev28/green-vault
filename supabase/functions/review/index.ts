@@ -111,6 +111,18 @@ async function ownerOf(id: string) {
   if (who) people.set(id, { at: Date.now(), who });
   return who;
 }
+// Someone with an account, checked with the token their browser got when they logged in.
+const members = new Map<string, { at: number; who: any }>();
+async function memberOf(token: unknown) {
+  if (typeof token !== 'string' || token.length < 40 || token.length > 4000) return null;
+  const mark = await sha(token), c = members.get(mark);
+  if (c && Date.now() - c.at < 60_000) return c.who;
+  const r = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: SECRET, Authorization: `Bearer ${token}` } });
+  const u = r.ok ? await r.json() : null, who = u?.email_confirmed_at ? { id: u.id, email: String(u.email).toLowerCase(), name: String(u.user_metadata?.name || u.email.split('@')[0]).trim().slice(0, 60) } : null;
+  if (members.size > 500) members.clear();
+  if (who) members.set(mark, { at: Date.now(), who });
+  return who;
+}
 async function tellOwner(owner: string, muted: boolean, file: any, name: string, did: string, quote: string) {
   if (muted || !mailReady()) return;
   const who = await call(`/auth/v1/admin/users/${owner}`); // read fresh, so turning alerts off works at once
@@ -143,7 +155,13 @@ async function answer(req: any, ip: string) {
     throw new Stop(401, 'This link needs a password.');
   }
 
-  const viewer = await readPass(req.pass);
+  const member = share.member ? await memberOf(req.account) : null;
+  if (share.member && !member) {
+    if (method === 'GET' && path === '/') return { member: true, from: (await ownerOf(owner))?.user_metadata?.name || 'Someone' };
+    throw new Stop(401, 'Log in to open this link.');
+  }
+  if (member?.id === owner && method === 'GET' && path === '/') return { yours: share.asset_id ? `/a/${share.asset_id}` : `/p/${share.project_id}/f/${share.folder_id}` };
+  const viewer = member ? { email: member.email as string, name: member.name as string } : await readPass(req.pass);
   if (method === 'POST' && path === '/signin') {
     if (!(await rpc('review_allow', { key: `in:${share.id}:${ip}`, most: 30, seconds: 900 }))) throw new Stop(429, 'Too many tries. Wait 15 minutes, then try again.');
     const who = await fromGoogle(String(body.credential || ''));
@@ -242,7 +260,7 @@ async function answer(req: any, ip: string) {
     const only = share.asset_id ? [...files.values()][0] : null;
     const [brand, who, first, said] = await Promise.all([one(owner, 'mine', 'brand'), ownerOf(owner), only ? detail(only) : contents(share.folder_id || null), only ? talk(last(only).id) : null]);
     return {
-      title: share.title, from: who?.user_metadata?.name || 'The owner', asset_id: share.asset_id, root: share.folder_id, mail: mailReady(), viewer,
+      title: share.title, from: who?.user_metadata?.name || 'The owner', asset_id: share.asset_id, root: share.folder_id, mail: mailReady(), viewer, member: !!share.member,
       allow_download: share.allow_download, allow_comments: share.allow_comments, allow_approve: share.allow_approve, watermark: !!share.watermark, brand: { logo: brand?.logo, header: brand?.header, accent: brand?.accent },
       ahead: only ? { [`/assets/${only.id}`]: first, [`/versions/${last(only).id}/comments`]: said } : { '/contents': first },
     };

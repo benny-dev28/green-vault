@@ -8,7 +8,7 @@ send a link, and get comments pinned to the exact frame.
 - Projects, nested folders, whole-folder upload, drag to move, versions, trash with restore.
 - Frame-accurate player with timecode, drawing on the picture, replies, resolved comments, and private notes only you see.
 - Share links with a watermark (the first letter of your name, drawn over the picture while watching), an optional password, end date, and separate switches for comments, approval and downloads. Clients need no account.
-- Copy link gives the plain address of a file or folder, which only opens for someone logged in to the vault.
+- Copy link is for people with an account: they log in or sign up, then see it under their own name.
 - Duplicate, Move and Copy to, for files and folders. Copies share the stored file, so they take no extra room, and it is only deleted with the last copy.
 - Folders, or several things at once, download as one ZIP.
 - Videos download as the original or as a smaller MP4 (4K down to 360p), made when asked for: in the browser on the website, by ffmpeg on your own server.
@@ -102,13 +102,14 @@ npm run build:hosted
 
 1. Create a Supabase project, run the files in `supabase/migrations/` in order, and deploy the functions in `supabase/functions/` with JWT checking off (`signup` runs before anyone is signed in, and `review` answers clients who have no account and does its own checks).
 2. Put the project's URL and publishable key in `cloud/config.js`. Both are meant to be public.
-3. In Supabase, set Authentication → URL Configuration → Site URL to the website's address, so password reset links work.
+3. In Supabase, set Authentication → URL Configuration → Site URL to the website's address, so links in emails work.
 4. Publish `dist-cloud/` to any static host. For GitHub Pages, run `bash scripts/publish-site.sh`, then choose the `gh-pages` branch in the repository's Settings → Pages.
 
-It is a personal vault: the first person to sign up owns it, and sign-up then closes. Everything is protected by row level security.
+Anyone can make an account, each with a private vault of their own, protected by row level security. The `signup` function emails a code first, and an address only becomes an account once that code comes back; accounts can't be made any other way. This needs the mailbox below. Until it is set up, only the very first account can be made. Storage is shared out in `private.settings`: `room` is what each account gets, `others` what all accounts besides the first get together, and `whole` what there is, all in bytes.
+
 **Google for clients** (optional): make an OAuth client ID (type: web application) in Google Cloud with the site's address as an authorized JavaScript origin. Put it in `cloud/config.js`, and in the database with `insert into private.settings values ('google_client_id', '...')`. Personal links then offer one-tap "Continue as", and project links can require it. Browsers never reveal who is visiting without that tap.
 
-**Email alerts** (optional): set two secrets on the Supabase project, `MAIL_USER` (a Gmail address) and `MAIL_PASS` (an app password for it). The owner is told about client comments and decisions, and clients who leave an email are told about replies. Set `SITE_URL` if the site is not at the default address, or `MAIL_SERVER` (`host:465`) to use another mailbox.
+**Email** (needed for sign-up and forgotten passwords): set two secrets on the Supabase project, `MAIL_USER` (a Gmail address) and `MAIL_PASS` (an app password for it). The owner is told about client comments and decisions, and clients who leave an email are told about replies. Set `SITE_URL` if the site is not at the default address, or `MAIL_SERVER` (`host:465`) to use another mailbox.
 
 Clients open review links without an account. They never reach the database: `supabase/functions/review` checks each request against the link.
 Turning downloads off hides the button, but anyone who can watch a video can still save the stream.
