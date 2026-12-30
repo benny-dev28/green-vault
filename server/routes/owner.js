@@ -47,6 +47,29 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   });
   r.post('/activity/seen', (_req, res) => { db.kv('activity_seen', db.get('SELECT coalesce(max(id), 0) m FROM events').m); res.json({ ok: true }); });
 
+  // How client pages look, and what new share links start with.
+  const LINKS = ['allow_comments', 'allow_approve', 'allow_download', 'watermark', 'password'], brand = () => JSON.parse(db.kv('brand') || '{}');
+  r.get('/brand', (_req, res) => { res.json(brand()); });
+  r.patch('/brand', (req, res) => {
+    const b = req.body, o = brand(), picture = (v, most) => { if (v && (v.length > most || !/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v))) throw bad("That picture can't be used here."); return v || null; };
+    if ('logo' in b) o.logo = picture(b.logo, 45_000);
+    if ('header' in b) o.header = picture(b.header, 130_000);
+    if ('accent' in b) o.accent = /^#[0-9a-f]{6}$/i.test(b.accent) ? b.accent.toLowerCase() : null;
+    if ('links' in b) o.links = { ...Object.fromEntries(LINKS.map((k) => [k, !!b.links?.[k]])), days: [7, 14, 30, 90].includes(b.links?.days) ? b.links.days : null };
+    db.kv('brand', JSON.stringify(o)); res.json({ ok: true });
+  });
+  r.get('/usage', (_req, res) => {
+    const live = `WITH RECURSIVE t(id) AS (SELECT f.id FROM folders f JOIN projects p ON p.id = f.project_id WHERE f.parent_id IS NULL AND f.deleted_at IS NULL AND p.deleted_at IS NULL UNION SELECT x.id FROM folders x JOIN t ON x.parent_id = t.id WHERE x.deleted_at IS NULL),
+      a AS (SELECT a.*, p.name project, (SELECT sum(size + extra_size) FROM versions v WHERE v.asset_id = a.id) bytes, (SELECT kind FROM versions v WHERE v.asset_id = a.id ORDER BY n DESC LIMIT 1) kind, (SELECT duration FROM versions v WHERE v.asset_id = a.id ORDER BY n DESC LIMIT 1) duration
+        FROM assets a JOIN projects p ON p.id = a.project_id WHERE a.deleted_at IS NULL AND p.deleted_at IS NULL AND (a.folder_id IS NULL OR a.folder_id IN t))`;
+    const all = db.get('SELECT count(*) files, coalesce(sum((SELECT sum(size + extra_size) FROM versions v WHERE v.asset_id = a.id)), 0) bytes FROM assets a'), now = db.get(`${live} SELECT count(*) files, coalesce(sum(bytes), 0) bytes, coalesce(sum(duration), 0) seconds, coalesce(sum(status = 'approved'), 0) approved FROM a`), one = (q) => db.get(q).c;
+    res.json({
+      kinds: Object.fromEntries(db.all(`${live} SELECT kind, count(*) files, sum(bytes) bytes FROM a GROUP BY kind`).map(({ kind, ...x }) => [kind, x])), projects: db.all(`${live} SELECT project_id id, project name, count(*) files, sum(bytes) bytes FROM a GROUP BY project_id ORDER BY bytes DESC`),
+      biggest: db.all(`${live} SELECT id, name, bytes, project FROM a ORDER BY bytes DESC LIMIT 6`), trash: { files: all.files - now.files, bytes: all.bytes - now.bytes },
+      counts: { projects: one('SELECT count(*) c FROM projects WHERE deleted_at IS NULL'), folders: one(`${live} SELECT count(*) c FROM t`), files: now.files, seconds: now.seconds, approved: now.approved, comments: one('SELECT count(*) c FROM comments'), links: one('SELECT count(*) c FROM shares'), views: one('SELECT coalesce(sum(views), 0) c FROM shares') },
+    });
+  });
+
   r.patch('/settings', (req, res) => { db.kv('owner_name', text(req.body.name, 'Your name', 60)); res.json({ ok: true }); });
 
   // Finding things. Anything in the trash, or inside something in the trash, is left out.

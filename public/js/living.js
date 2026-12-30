@@ -1,7 +1,7 @@
 // Brings a still cover to life. The picture gets a rough sense of depth, then a slow camera drifts past it: what
 // is near moves more than what is behind, the background breathes a little, and soft light passes over.
 // One WebGL canvas draws every cover, because browsers only allow a few of them. Without WebGL the picture stays still.
-import { html, useEffect, useRef, useState } from '../vendor/preact.js';
+import { html, useEffect, useRef, useState } from './html.js';
 
 const SIDE = 512, MAP = 64, calm = matchMedia('(prefers-reduced-motion: reduce)');
 const VERTEX = 'attribute vec2 a; varying vec2 v; void main() { v = vec2(a.x * .5 + .5, .5 - a.y * .5); gl_Position = vec4(a, 0., 1.); }';

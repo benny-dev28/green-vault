@@ -1,0 +1,238 @@
+Home|Inicio|Accueil|Início|Start|الرئيسية|होम|首页|Главная|ホーム
+Search|Buscar|Rechercher|Buscar|Suchen|بحث|खोजें|搜索|Поиск|検索
+Notifications|Notificaciones|Notifications|Notificações|Benachrichtigungen|الإشعارات|सूचनाएँ|通知|Уведомления|通知
+Share links|Enlaces compartidos|Liens de partage|Links de partilha|Freigabelinks|روابط المشاركة|शेयर लिंक|分享链接|Ссылки для просмотра|共有リンク
+Settings|Ajustes|Réglages|Definições|Einstellungen|الإعدادات|सेटिंग्स|设置|Настройки|設定
+Upload|Subir|Importer|Enviar|Hochladen|رفع|अपलोड|上传|Загрузить|アップロード
+Trash|Papelera|Corbeille|Lixo|Papierkorb|سلة المهملات|ट्रैश|回收站|Корзина|ゴミ箱
+Projects|Proyectos|Projets|Projetos|Projekte|المشاريع|प्रोजेक्ट|项目|Проекты|プロジェクト
+Project|Proyecto|Projet|Projeto|Projekt|المشروع|प्रोजेक्ट|项目|Проект|プロジェクト
+Folders|Carpetas|Dossiers|Pastas|Ordner|المجلدات|फ़ोल्डर|文件夹|Папки|フォルダ
+Folder|Carpeta|Dossier|Pasta|Ordner|مجلد|फ़ोल्डर|文件夹|Папка|フォルダ
+Files|Archivos|Fichiers|Ficheiros|Dateien|الملفات|फ़ाइलें|文件|Файлы|ファイル
+File|Archivo|Fichier|Ficheiro|Datei|ملف|फ़ाइल|文件|Файл|ファイル
+Videos|Vídeos|Vidéos|Vídeos|Videos|الفيديوهات|वीडियो|视频|Видео|動画
+Video|Vídeo|Vidéo|Vídeo|Video|فيديو|वीडियो|视频|Видео|動画
+Pictures|Imágenes|Images|Imagens|Bilder|الصور|तस्वीरें|图片|Изображения|画像
+Sound|Sonido|Son|Som|Ton|الصوت|ऑडियो|音频|Звук|音声
+Documents|Documentos|Documents|Documentos|Dokumente|المستندات|दस्तावेज़|文档|Документы|書類
+Comments|Comentarios|Commentaires|Comentários|Kommentare|التعليقات|टिप्पणियाँ|评论|Комментарии|コメント
+Comment|Comentar|Commenter|Comentar|Kommentieren|تعليق|टिप्पणी करें|评论|Комментировать|コメントする
+Approvals|Aprobaciones|Validations|Aprovações|Freigaben|الموافقات|स्वीकृतियाँ|审批|Согласования|承認
+Downloads|Descargas|Téléchargements|Transferências|Downloads|التنزيلات|डाउनलोड|下载|Скачивание|ダウンロード
+Password|Contraseña|Mot de passe|Palavra-passe|Passwort|كلمة المرور|पासवर्ड|密码|Пароль|パスワード
+Main menu|Menú principal|Menu principal|Menu principal|Hauptmenü|القائمة الرئيسية|मुख्य मेन्यू|主菜单|Главное меню|メインメニュー
+Green Vault home|Inicio de Green Vault|Accueil Green Vault|Início do Green Vault|Green Vault Start|الصفحة الرئيسية لـ Green Vault|Green Vault होम|Green Vault 首页|Главная Green Vault|Green Vault ホーム
+Show names|Mostrar nombres|Afficher les noms|Mostrar nomes|Namen zeigen|إظهار الأسماء|नाम दिखाएँ|显示名称|Показать названия|名前を表示
+Widen the sidebar|Ampliar la barra lateral|Élargir la barre latérale|Alargar a barra lateral|Seitenleiste verbreitern|توسيع الشريط الجانبي|साइडबार चौड़ा करें|展开侧边栏|Развернуть панель|サイドバーを広げる
+Narrow the sidebar|Reducir la barra lateral|Réduire la barre latérale|Estreitar a barra lateral|Seitenleiste verkleinern|تضييق الشريط الجانبي|साइडबार छोटा करें|收起侧边栏|Свернуть панель|サイドバーを狭める
+A whole folder|Una carpeta entera|Un dossier entier|Uma pasta inteira|Ein ganzer Ordner|مجلد كامل|पूरा फ़ोल्डर|整个文件夹|Целая папка|フォルダごと
+No projects yet|Aún no hay proyectos|Aucun projet pour l'instant|Ainda não há projetos|Noch keine Projekte|لا توجد مشاريع بعد|अभी कोई प्रोजेक्ट नहीं|还没有项目|Проектов пока нет|まだプロジェクトがありません
+{n} new|{n} nuevos|{n} nouveaux|{n} novos|{n} neu|{n} جديد|{n} नए|{n} 条新消息|новых: {n}|新着 {n} 件
+Your account|Tu cuenta|Votre compte|A sua conta|Dein Konto|حسابك|आपका खाता|你的账户|Ваш аккаунт|アカウント
+Language|Idioma|Langue|Idioma|Sprache|اللغة|भाषा|语言|Язык|言語
+Theme|Tema|Thème|Tema|Design|المظهر|थीम|主题|Тема|テーマ
+Dark|Oscuro|Sombre|Escuro|Dunkel|داكن|गहरा|深色|Тёмная|ダーク
+Light|Claro|Clair|Claro|Hell|فاتح|हल्का|浅色|Светлая|ライト
+Language and theme|Idioma y tema|Langue et thème|Idioma e tema|Sprache und Design|اللغة والمظهر|भाषा और थीम|语言和主题|Язык и тема|言語とテーマ
+Log out|Cerrar sesión|Se déconnecter|Terminar sessão|Abmelden|تسجيل الخروج|लॉग आउट|退出登录|Выйти|ログアウト
+Sign out|Cerrar sesión|Se déconnecter|Terminar sessão|Abmelden|تسجيل الخروج|साइन आउट|退出登录|Выйти|サインアウト
+That language couldn't be loaded. Check your connection and try again.|No se pudo cargar ese idioma. Revisa tu conexión e inténtalo de nuevo.|Cette langue n'a pas pu être chargée. Vérifiez votre connexion et réessayez.|Não foi possível carregar esse idioma. Verifique a ligação e tente de novo.|Diese Sprache konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.|تعذّر تحميل هذه اللغة. تحقق من اتصالك وحاول مرة أخرى.|यह भाषा लोड नहीं हो सकी। कनेक्शन जाँचकर फिर कोशिश करें।|无法加载该语言。请检查网络后重试。|Не удалось загрузить язык. Проверьте соединение и попробуйте снова.|言語を読み込めませんでした。接続を確認してもう一度お試しください。
+Good morning|Buenos días|Bonjour|Bom dia|Guten Morgen|صباح الخير|सुप्रभात|早上好|Доброе утро|おはようございます
+Good afternoon|Buenas tardes|Bon après-midi|Boa tarde|Guten Tag|طاب مساؤك|नमस्कार|下午好|Добрый день|こんにちは
+Good evening|Buenas noches|Bonsoir|Boa noite|Guten Abend|مساء الخير|शुभ संध्या|晚上好|Добрый вечер|こんばんは
+Good morning,|Buenos días,|Bonjour,|Bom dia,|Guten Morgen,|صباح الخير،|सुप्रभात,|早上好，|Доброе утро,|おはようございます、
+Good afternoon,|Buenas tardes,|Bon après-midi,|Boa tarde,|Guten Tag,|طاب مساؤك،|नमस्कार,|下午好，|Добрый день,|こんにちは、
+Good evening,|Buenas noches,|Bonsoir,|Boa noite,|Guten Abend,|مساء الخير،|शुभ संध्या,|晚上好，|Добрый вечер,|こんばんは、
+{n} project|{n} proyecto|{n} projet|{n} projeto|{n} Projekt|المشاريع: {n}|{n} प्रोजेक्ट|{n} 个项目|проектов: {n}|プロジェクト {n} 件
+{n} projects|{n} proyectos|{n} projets|{n} projetos|{n} Projekte|المشاريع: {n}|{n} प्रोजेक्ट|{n} 个项目|проектов: {n}|プロジェクト {n} 件
+{n} file|{n} archivo|{n} fichier|{n} ficheiro|{n} Datei|الملفات: {n}|{n} फ़ाइल|{n} 个文件|файлов: {n}|ファイル {n} 件
+{n} files|{n} archivos|{n} fichiers|{n} ficheiros|{n} Dateien|الملفات: {n}|{n} फ़ाइलें|{n} 个文件|файлов: {n}|ファイル {n} 件
+{n} item|{n} elemento|{n} élément|{n} item|{n} Element|العناصر: {n}|{n} आइटम|{n} 项|объектов: {n}|{n} 項目
+{n} items|{n} elementos|{n} éléments|{n} itens|{n} Elemente|العناصر: {n}|{n} आइटम|{n} 项|объектов: {n}|{n} 項目
+{n} new from clients|{n} nuevos de clientes|{n} nouveautés des clients|{n} novidades de clientes|{n} neu von Kunden|{n} جديد من العملاء|क्लाइंट से {n} नए|客户新动态 {n} 条|новых от клиентов: {n}|クライアントから新着 {n} 件
+Search your vault|Busca en tu bóveda|Rechercher dans votre coffre|Pesquisar no seu cofre|Deinen Tresor durchsuchen|ابحث في خزنتك|अपने वॉल्ट में खोजें|搜索你的保险库|Поиск по хранилищу|ボルト内を検索
+New project|Nuevo proyecto|Nouveau projet|Novo projeto|Neues Projekt|مشروع جديد|नया प्रोजेक्ट|新建项目|Новый проект|新規プロジェクト
+Project name|Nombre del proyecto|Nom du projet|Nome do projeto|Projektname|اسم المشروع|प्रोजेक्ट का नाम|项目名称|Название проекта|プロジェクト名
+Create project|Crear proyecto|Créer le projet|Criar projeto|Projekt erstellen|إنشاء المشروع|प्रोजेक्ट बनाएँ|创建项目|Создать проект|プロジェクトを作成
+Last updated|Última actualización|Dernière mise à jour|Última atualização|Zuletzt aktualisiert|آخر تحديث|हाल में अपडेट|最近更新|По обновлению|更新順
+Name|Nombre|Nom|Nome|Name|الاسم|नाम|名称|Название|名前
+Newest|Más recientes|Plus récents|Mais recentes|Neueste|الأحدث|सबसे नए|最新|Сначала новые|新しい順
+Oldest|Más antiguos|Plus anciens|Mais antigos|Älteste|الأقدم|सबसे पुराने|最早|Сначала старые|古い順
+Largest|Más grandes|Plus volumineux|Maiores|Größte|الأكبر حجمًا|सबसे बड़े|最大|Самые большие|大きい順
+Longest|Más largos|Plus longs|Mais longos|Längste|الأطول|सबसे लंबे|最长|Самые длинные|長い順
+Status|Estado|Statut|Estado|Status|الحالة|स्थिति|状态|Статус|ステータス
+Sort projects|Ordenar proyectos|Trier les projets|Ordenar projetos|Projekte sortieren|ترتيب المشاريع|प्रोजेक्ट क्रम|项目排序|Сортировка проектов|プロジェクトの並べ替え
+Sort files|Ordenar archivos|Trier les fichiers|Ordenar ficheiros|Dateien sortieren|ترتيب الملفات|फ़ाइल क्रम|文件排序|Сортировка файлов|ファイルの並べ替え
+Active|Activos|Actifs|Ativos|Aktiv|نشطة|सक्रिय|进行中|Активные|進行中
+Inactive|Inactivos|Inactifs|Inativos|Inaktiv|غير نشط|निष्क्रिय|已停用|Неактивные|休止中
+All projects|Todos los proyectos|Tous les projets|Todos os projetos|Alle Projekte|كل المشاريع|सभी प्रोजेक्ट|所有项目|Все проекты|すべてのプロジェクト
+Which projects to show|Qué proyectos mostrar|Projets à afficher|Que projetos mostrar|Welche Projekte zeigen|المشاريع المعروضة|कौन से प्रोजेक्ट दिखाएँ|显示哪些项目|Какие проекты показать|表示するプロジェクト
+No active projects|No hay proyectos activos|Aucun projet actif|Sem projetos ativos|Keine aktiven Projekte|لا توجد مشاريع نشطة|कोई सक्रिय प्रोजेक्ट नहीं|没有进行中的项目|Нет активных проектов|進行中のプロジェクトはありません
+No inactive projects|No hay proyectos inactivos|Aucun projet inactif|Sem projetos inativos|Keine inaktiven Projekte|لا توجد مشاريع غير نشطة|कोई निष्क्रिय प्रोजेक्ट नहीं|没有停用的项目|Нет неактивных проектов|休止中のプロジェクトはありません
+Your finished ones are under Inactive.|Los terminados están en Inactivos.|Les projets terminés sont dans Inactifs.|Os concluídos estão em Inativos.|Fertige findest du unter Inaktiv.|المشاريع المنتهية تحت «غير نشط».|पूरे हुए प्रोजेक्ट "निष्क्रिय" में हैं।|已完成的在“已停用”中。|Завершённые — в разделе «Неактивные».|完了したものは「休止中」にあります。
+View|Vista|Affichage|Vista|Ansicht|العرض|दृश्य|视图|Вид|表示
+Grid|Cuadrícula|Grille|Grelha|Raster|شبكة|ग्रिड|网格|Сетка|グリッド
+List|Lista|Liste|Lista|Liste|قائمة|सूची|列表|Список|リスト
+Board|Tablero|Tableau|Quadro|Board|لوحة|बोर्ड|看板|Доска|ボード
+Empty|Vacío|Vide|Vazio|Leer|فارغ|खाली|空|Пусто|空
+Updated {t}|Actualizado {t}|Mis à jour {t}|Atualizado {t}|Aktualisiert {t}|آخر تحديث {t}|अपडेट: {t}|更新于{t}|Обновлено {t}|更新：{t}
+just now|ahora mismo|à l'instant|agora mesmo|gerade eben|الآن|अभी|刚刚|только что|たった今
+{n} min ago|hace {n} min|il y a {n} min|há {n} min|vor {n} Min.|قبل {n} د|{n} मिनट पहले|{n} 分钟前|{n} мин назад|{n} 分前
+{n} hr ago|hace {n} h|il y a {n} h|há {n} h|vor {n} Std.|قبل {n} س|{n} घंटे पहले|{n} 小时前|{n} ч назад|{n} 時間前
+{n} d ago|hace {n} d|il y a {n} j|há {n} d|vor {n} T.|قبل {n} يوم|{n} दिन पहले|{n} 天前|{n} дн. назад|{n} 日前
+Nothing here yet|Aún no hay nada aquí|Rien ici pour l'instant|Ainda não há nada aqui|Noch nichts hier|لا شيء هنا بعد|यहाँ अभी कुछ नहीं है|这里还没有内容|Здесь пока пусто|まだ何もありません
+Projects will show up here once they're added.|Los proyectos aparecerán aquí cuando se añadan.|Les projets apparaîtront ici une fois ajoutés.|Os projetos aparecerão aqui quando forem adicionados.|Projekte erscheinen hier, sobald sie hinzugefügt werden.|ستظهر المشاريع هنا عند إضافتها.|जोड़े जाने पर प्रोजेक्ट यहाँ दिखेंगे।|添加项目后会显示在这里。|Проекты появятся здесь после добавления.|追加するとここに表示されます。
+Drop your first video here|Suelta aquí tu primer vídeo|Déposez votre première vidéo ici|Largue aqui o seu primeiro vídeo|Zieh dein erstes Video hierher|أفلت أول فيديو لك هنا|अपना पहला वीडियो यहाँ छोड़ें|把第一个视频拖到这里|Перетащите сюда первое видео|最初の動画をここにドロップ
+Or start with an empty project. A project holds the footage, cuts and files for one job.|O empieza con un proyecto vacío. Un proyecto guarda el material, los cortes y los archivos de un trabajo.|Ou commencez par un projet vide. Un projet réunit les rushes, montages et fichiers d'un travail.|Ou comece com um projeto vazio. Um projeto guarda as filmagens, cortes e ficheiros de um trabalho.|Oder starte mit einem leeren Projekt. Ein Projekt enthält Material, Schnitte und Dateien für einen Auftrag.|أو ابدأ بمشروع فارغ. يضم المشروع اللقطات والمونتاج والملفات لعمل واحد.|या खाली प्रोजेक्ट से शुरू करें। एक प्रोजेक्ट में एक काम की फुटेज, कट और फ़ाइलें रहती हैं।|或从空项目开始。一个项目存放一项工作的素材、剪辑和文件。|Или начните с пустого проекта. В нём хранятся съёмка, монтаж и файлы одной работы.|または空のプロジェクトから始めます。1つの仕事の素材・編集・ファイルをまとめて置けます。
+Drop to upload|Suelta para subir|Déposez pour importer|Largue para enviar|Zum Hochladen loslassen|أفلت للرفع|अपलोड के लिए छोड़ें|松开即可上传|Отпустите, чтобы загрузить|ドロップしてアップロード
+Drop to upload to {x}|Suelta para subir a {x}|Déposez pour importer dans {x}|Largue para enviar para {x}|Loslassen, um in {x} hochzuladen|أفلت للرفع إلى {x}|{x} में अपलोड के लिए छोड़ें|松开即可上传到 {x}|Отпустите, чтобы загрузить в {x}|{x} にアップロード
+Pin to top|Fijar arriba|Épingler en haut|Fixar no topo|Oben anheften|تثبيت في الأعلى|सबसे ऊपर पिन करें|置顶|Закрепить|上に固定
+Unpin|Desfijar|Désépingler|Desafixar|Lösen|إلغاء التثبيت|अनपिन करें|取消置顶|Открепить|固定を解除
+Mark active|Marcar como activo|Marquer comme actif|Marcar como ativo|Als aktiv markieren|تحديد كنشط|सक्रिय करें|设为进行中|Сделать активным|進行中にする
+Mark inactive|Marcar como inactivo|Marquer comme inactif|Marcar como inativo|Als inaktiv markieren|تحديد كغير نشط|निष्क्रिय करें|停用|Сделать неактивным|休止中にする
+“{x}” is now {t}|«{x}» ahora: {t}|« {x} » : {t}|“{x}” agora: {t}|„{x}“ ist jetzt {t}|«{x}» الآن {t}|“{x}” अब {t}|“{x}”现在为{t}|«{x}» теперь: {t}|「{x}」を{t}にしました
+active|activo|actif|ativo|aktiv|نشط|सक्रिय|进行中|активен|進行中
+inactive|inactivo|inactif|inativo|inaktiv|غير نشط|निष्क्रिय|已停用|неактивен|休止中
+Pinned to the top|Fijado arriba|Épinglé en haut|Fixado no topo|Oben angeheftet|مثبّت في الأعلى|ऊपर पिन किया हुआ|已置顶|Закреплён|上に固定済み
+Locked. Only you can open it|Bloqueado. Solo tú puedes abrirlo|Verrouillé. Vous seul pouvez l'ouvrir|Bloqueado. Só você o pode abrir|Gesperrt. Nur du kannst es öffnen|مقفل. أنت فقط من يمكنه فتحه|लॉक है। केवल आप खोल सकते हैं|已锁定，只有你能打开|Закрыт. Открыть можете только вы|ロック中。開けるのはあなただけです
+Notifications are off|Notificaciones desactivadas|Notifications désactivées|Notificações desligadas|Benachrichtigungen aus|الإشعارات متوقفة|सूचनाएँ बंद हैं|通知已关闭|Уведомления выключены|通知オフ
+Project settings|Ajustes del proyecto|Réglages du projet|Definições do projeto|Projekteinstellungen|إعدادات المشروع|प्रोजेक्ट सेटिंग्स|项目设置|Настройки проекта|プロジェクト設定
+“{x}” made, with the same folders and no files|«{x}» creado, con las mismas carpetas y sin archivos|« {x} » créé, avec les mêmes dossiers et sans fichiers|“{x}” criado, com as mesmas pastas e sem ficheiros|„{x}“ erstellt, mit denselben Ordnern und ohne Dateien|تم إنشاء «{x}» بنفس المجلدات وبدون ملفات|“{x}” बना, वही फ़ोल्डर, बिना फ़ाइलों के|已创建“{x}”，文件夹相同，不含文件|«{x}» создан: те же папки, без файлов|「{x}」を作成しました（フォルダのみ）
+Options for {x}|Opciones de {x}|Options de {x}|Opções de {x}|Optionen für {x}|خيارات {x}|{x} के विकल्प|{x} 的选项|Действия: {x}|{x} のオプション
+Folder options for {x}|Opciones de la carpeta {x}|Options du dossier {x}|Opções da pasta {x}|Ordneroptionen für {x}|خيارات المجلد {x}|फ़ोल्डर {x} के विकल्प|文件夹 {x} 的选项|Действия с папкой {x}|フォルダ {x} のオプション
+Undo|Deshacer|Annuler|Anular|Rückgängig|تراجع|वापस लें|撤销|Отменить|元に戻す
+Cancel|Cancelar|Annuler|Cancelar|Abbrechen|إلغاء|रद्द करें|取消|Отмена|キャンセル
+Save|Guardar|Enregistrer|Guardar|Speichern|حفظ|सहेजें|保存|Сохранить|保存
+Done|Listo|Terminé|Concluído|Fertig|تم|हो गया|完成|Готово|完了
+Close|Cerrar|Fermer|Fechar|Schließen|إغلاق|बंद करें|关闭|Закрыть|閉じる
+Clear|Quitar|Effacer|Limpar|Entfernen|مسح|हटाएँ|清除|Очистить|クリア
+Edit|Editar|Modifier|Editar|Bearbeiten|تعديل|बदलें|编辑|Изменить|編集
+Open|Abrir|Ouvrir|Abrir|Öffnen|فتح|खोलें|打开|Открыть|開く
+More|Más|Plus|Mais|Mehr|المزيد|और|更多|Ещё|その他
+Refresh|Actualizar|Actualiser|Atualizar|Aktualisieren|تحديث|रीफ़्रेश|刷新|Обновить|更新
+Loading|Cargando|Chargement|A carregar|Wird geladen|جارٍ التحميل|लोड हो रहा है|加载中|Загрузка|読み込み中
+Not now|Ahora no|Pas maintenant|Agora não|Nicht jetzt|ليس الآن|अभी नहीं|暂不|Не сейчас|後で
+Reset|Restablecer|Réinitialiser|Repor|Zurücksetzen|إعادة تعيين|रीसेट|重置|Сбросить|リセット
+A new version of Green Vault is ready|Hay una nueva versión de Green Vault|Une nouvelle version de Green Vault est prête|Há uma nova versão do Green Vault|Eine neue Version von Green Vault ist da|يتوفر إصدار جديد من Green Vault|Green Vault का नया संस्करण तैयार है|Green Vault 有新版本|Доступна новая версия Green Vault|Green Vault の新しいバージョンがあります
+That page doesn't exist.|Esa página no existe.|Cette page n'existe pas.|Essa página não existe.|Diese Seite gibt es nicht.|هذه الصفحة غير موجودة.|यह पेज मौजूद नहीं है।|该页面不存在。|Такой страницы нет.|そのページはありません。
+Go home|Ir al inicio|Aller à l'accueil|Ir para o início|Zur Startseite|إلى الرئيسية|होम पर जाएँ|返回首页|На главную|ホームへ
+Go to settings|Ir a ajustes|Aller aux réglages|Ir para as definições|Zu den Einstellungen|إلى الإعدادات|सेटिंग्स पर जाएँ|前往设置|К настройкам|設定へ
+Go to projects|Ir a proyectos|Aller aux projets|Ir para os projetos|Zu den Projekten|إلى المشاريع|प्रोजेक्ट पर जाएँ|前往项目|К проектам|プロジェクトへ
+To do|Por hacer|À faire|Por fazer|Offen|للتنفيذ|करना है|待办|К работе|未着手
+Editing|En edición|Montage|Em edição|In Bearbeitung|قيد المونتاج|एडिटिंग|剪辑中|Монтаж|編集中
+In review|En revisión|En validation|Em revisão|Zur Prüfung|قيد المراجعة|समीक्षा में|审核中|На проверке|確認中
+Revisions|Cambios|Retouches|Alterações|Änderungen|تعديلات|बदलाव|需修改|Правки|修正
+Approved|Aprobado|Validé|Aprovado|Freigegeben|تمت الموافقة|स्वीकृत|已通过|Одобрено|承認済み
+Delivered|Entregado|Livré|Entregue|Geliefert|تم التسليم|डिलीवर हुआ|已交付|Сдано|納品済み
+On hold|En pausa|En pause|Em espera|Pausiert|معلّق|रुका हुआ|暂停|На паузе|保留
+Overdue|Atrasado|En retard|Atrasado|Überfällig|متأخر|देरी से|已逾期|Просрочено|期限超過
+No status|Sin estado|Sans statut|Sem estado|Kein Status|بلا حالة|कोई स्थिति नहीं|无状态|Без статуса|ステータスなし
+Set status|Poner estado|Définir un statut|Definir estado|Status setzen|تعيين الحالة|स्थिति चुनें|设置状态|Задать статус|ステータス設定
+Status of {x}|Estado de {x}|Statut de {x}|Estado de {x}|Status von {x}|حالة {x}|{x} की स्थिति|{x} 的状态|Статус: {x}|{x} のステータス
+{t}: {n}|{t}: {n}|{t} : {n}|{t}: {n}|{t}: {n}|{t}: {n}|{t}: {n}|{t}：{n}|{t}: {n}|{t}：{n}
+{t}: {x} MB|{t}: {x} MB|{t} : {x} Mo|{t}: {x} MB|{t}: {x} MB|{t}: {x} MB|{t}: {x} MB|{t}：{x} MB|{t}: {x} МБ|{t}：{x} MB
+Where you are|Dónde estás|Où vous êtes|Onde está|Wo du bist|موقعك|आप कहाँ हैं|当前位置|Где вы|現在地
+Folders in between|Carpetas intermedias|Dossiers intermédiaires|Pastas intermédias|Ordner dazwischen|المجلدات البينية|बीच के फ़ोल्डर|中间文件夹|Промежуточные папки|途中のフォルダ
+Hide the folder list|Ocultar la lista de carpetas|Masquer la liste des dossiers|Ocultar a lista de pastas|Ordnerliste ausblenden|إخفاء قائمة المجلدات|फ़ोल्डर सूची छिपाएँ|隐藏文件夹列表|Скрыть список папок|フォルダ一覧を隠す
+Show the folder list|Mostrar la lista de carpetas|Afficher la liste des dossiers|Mostrar a lista de pastas|Ordnerliste zeigen|إظهار قائمة المجلدات|फ़ोल्डर सूची दिखाएँ|显示文件夹列表|Показать список папок|フォルダ一覧を表示
+Close the folder list|Cerrar la lista de carpetas|Fermer la liste des dossiers|Fechar a lista de pastas|Ordnerliste schließen|إغلاق قائمة المجلدات|फ़ोल्डर सूची बंद करें|关闭文件夹列表|Закрыть список папок|フォルダ一覧を閉じる
+By type|Por tipo|Par type|Por tipo|Nach Typ|حسب النوع|प्रकार के अनुसार|按类型|По типу|種類別
+All folders|Todas las carpetas|Tous les dossiers|Todas as pastas|Alle Ordner|كل المجلدات|सभी फ़ोल्डर|所有文件夹|Все папки|すべてのフォルダ
+No folders yet|Aún no hay carpetas|Aucun dossier pour l'instant|Ainda não há pastas|Noch keine Ordner|لا توجد مجلدات بعد|अभी कोई फ़ोल्डर नहीं|还没有文件夹|Папок пока нет|まだフォルダがありません
+Switch project|Cambiar de proyecto|Changer de projet|Mudar de projeto|Projekt wechseln|تبديل المشروع|प्रोजेक्ट बदलें|切换项目|Сменить проект|プロジェクトを切り替え
+Go to another project|Ir a otro proyecto|Aller à un autre projet|Ir para outro projeto|Zu einem anderen Projekt|الانتقال إلى مشروع آخر|दूसरे प्रोजेक्ट पर जाएँ|前往其他项目|Перейти в другой проект|別のプロジェクトへ
+Add to this project|Añadir a este proyecto|Ajouter à ce projet|Adicionar a este projeto|Zu diesem Projekt hinzufügen|إضافة إلى هذا المشروع|इस प्रोजेक्ट में जोड़ें|添加到此项目|Добавить в проект|このプロジェクトに追加
+Open {x}|Abrir {x}|Ouvrir {x}|Abrir {x}|{x} öffnen|فتح {x}|{x} खोलें|打开 {x}|Открыть {x}|{x} を開く
+Close {x}|Cerrar {x}|Fermer {x}|Fechar {x}|{x} schließen|إغلاق {x}|{x} बंद करें|关闭 {x}|Закрыть {x}|{x} を閉じる
+Add|Añadir|Ajouter|Adicionar|Hinzufügen|إضافة|जोड़ें|添加|Добавить|追加
+New folder|Nueva carpeta|Nouveau dossier|Nova pasta|Neuer Ordner|مجلد جديد|नया फ़ोल्डर|新建文件夹|Новая папка|新規フォルダ
+New folder inside|Nueva carpeta dentro|Nouveau dossier à l'intérieur|Nova pasta dentro|Neuer Unterordner|مجلد جديد بالداخل|अंदर नया फ़ोल्डर|在其中新建文件夹|Новая папка внутри|中に新規フォルダ
+Folder name|Nombre de la carpeta|Nom du dossier|Nome da pasta|Ordnername|اسم المجلد|फ़ोल्डर का नाम|文件夹名称|Название папки|フォルダ名
+Create folder|Crear carpeta|Créer le dossier|Criar pasta|Ordner erstellen|إنشاء المجلد|फ़ोल्डर बनाएँ|创建文件夹|Создать папку|フォルダを作成
+Upload files|Subir archivos|Importer des fichiers|Enviar ficheiros|Dateien hochladen|رفع ملفات|फ़ाइलें अपलोड करें|上传文件|Загрузить файлы|ファイルをアップロード
+Upload a folder|Subir una carpeta|Importer un dossier|Enviar uma pasta|Ordner hochladen|رفع مجلد|फ़ोल्डर अपलोड करें|上传文件夹|Загрузить папку|フォルダをアップロード
+Share folder|Compartir carpeta|Partager le dossier|Partilhar pasta|Ordner teilen|مشاركة المجلد|फ़ोल्डर शेयर करें|分享文件夹|Поделиться папкой|フォルダを共有
+Locked|Bloqueado|Verrouillé|Bloqueado|Gesperrt|مقفل|लॉक|已锁定|Закрыт|ロック中
+Only you can open this project|Solo tú puedes abrir este proyecto|Vous seul pouvez ouvrir ce projet|Só você pode abrir este projeto|Nur du kannst dieses Projekt öffnen|أنت فقط من يمكنه فتح هذا المشروع|यह प्रोजेक्ट केवल आप खोल सकते हैं|只有你能打开此项目|Открыть проект можете только вы|このプロジェクトを開けるのはあなただけです
+All files|Todos los archivos|Tous les fichiers|Todos os ficheiros|Alle Dateien|كل الملفات|सभी फ़ाइलें|所有文件|Все файлы|すべてのファイル
+Show only one status|Mostrar solo un estado|N'afficher qu'un statut|Mostrar só um estado|Nur einen Status zeigen|عرض حالة واحدة فقط|केवल एक स्थिति दिखाएँ|只显示一种状态|Показать один статус|1つのステータスだけ表示
+Show all files|Mostrar todos|Tout afficher|Mostrar todos|Alle zeigen|عرض كل الملفات|सभी फ़ाइलें दिखाएँ|显示所有文件|Показать все|すべて表示
+Find in here|Buscar aquí|Chercher ici|Procurar aqui|Hier suchen|ابحث هنا|यहाँ खोजें|在此查找|Найти здесь|この中を検索
+Layout|Diseño|Disposition|Disposição|Anordnung|التخطيط|लेआउट|布局|Расположение|レイアウト
+Card size|Tamaño|Taille des cartes|Tamanho|Kartengröße|حجم البطاقة|कार्ड का आकार|卡片大小|Размер карточек|カードの大きさ
+Card shape|Forma|Forme des cartes|Forma|Kartenform|شكل البطاقة|कार्ड की आकृति|卡片形状|Форма карточек|カードの形
+Wide|Ancho|Large|Largo|Breit|عريض|चौड़ा|宽|Широкая|横長
+Square|Cuadrado|Carré|Quadrado|Quadratisch|مربع|वर्गाकार|方形|Квадратная|正方形
+Tall|Alto|Haut|Alto|Hoch|طويل|लंबा|竖|Высокая|縦長
+On each card|En cada tarjeta|Sur chaque carte|Em cada cartão|Auf jeder Karte|على كل بطاقة|हर कार्ड पर|每张卡片显示|На карточке|カードに表示
+Date and size|Fecha y tamaño|Date et taille|Data e tamanho|Datum und Größe|التاريخ والحجم|तारीख और आकार|日期和大小|Дата и размер|日付とサイズ
+Full names|Nombres completos|Noms complets|Nomes completos|Ganze Namen|الأسماء كاملة|पूरे नाम|完整名称|Полные названия|名前をすべて表示
+Fill the frame|Llenar el marco|Remplir le cadre|Preencher a moldura|Rahmen füllen|ملء الإطار|फ़्रेम भरें|填满画面|Заполнить кадр|枠いっぱい
+Play on hover|Reproducir al pasar|Lire au survol|Reproduzir ao passar|Beim Darüberfahren abspielen|تشغيل عند المرور|होवर पर चलाएँ|悬停播放|Играть при наведении|重ねると再生
+Open up every folder|Abrir todas las carpetas|Ouvrir tous les dossiers|Abrir todas as pastas|Alle Ordner aufklappen|فتح كل المجلدات|सभी फ़ोल्डर खोलें|展开所有文件夹|Раскрыть все папки|すべてのフォルダを展開
+Reset view|Restablecer vista|Réinitialiser l'affichage|Repor vista|Ansicht zurücksetzen|إعادة العرض الافتراضي|दृश्य रीसेट करें|重置视图|Сбросить вид|表示をリセット
+Drag files here|Arrastra archivos aquí|Glissez des fichiers ici|Arraste ficheiros para aqui|Dateien hierher ziehen|اسحب الملفات إلى هنا|फ़ाइलें यहाँ खींचें|把文件拖到这里|Перетащите файлы сюда|ここにドラッグ
+Drop files or folders here|Suelta archivos o carpetas aquí|Déposez des fichiers ou dossiers ici|Largue ficheiros ou pastas aqui|Dateien oder Ordner hier ablegen|أفلت الملفات أو المجلدات هنا|फ़ाइलें या फ़ोल्डर यहाँ छोड़ें|把文件或文件夹拖到这里|Перетащите сюда файлы или папки|ファイルやフォルダをここにドロップ
+Choose files|Elegir archivos|Choisir des fichiers|Escolher ficheiros|Dateien wählen|اختيار ملفات|फ़ाइलें चुनें|选择文件|Выбрать файлы|ファイルを選択
+Nothing matches|Nada coincide|Aucun résultat|Nada corresponde|Keine Treffer|لا توجد نتائج|कुछ नहीं मिला|没有匹配项|Ничего не найдено|一致するものがありません
+Show everything|Mostrar todo|Tout afficher|Mostrar tudo|Alles zeigen|عرض الكل|सब दिखाएँ|显示全部|Показать всё|すべて表示
+Select|Seleccionar|Sélectionner|Selecionar|Auswählen|تحديد|चुनें|选择|Выбрать|選択
+Select {x}|Seleccionar {x}|Sélectionner {x}|Selecionar {x}|{x} auswählen|تحديد {x}|{x} चुनें|选择 {x}|Выбрать {x}|{x} を選択
+Select all files|Seleccionar todos los archivos|Sélectionner tous les fichiers|Selecionar todos os ficheiros|Alle Dateien auswählen|تحديد كل الملفات|सभी फ़ाइलें चुनें|选择所有文件|Выбрать все файлы|すべてのファイルを選択
+Select all folders|Seleccionar todas las carpetas|Sélectionner tous les dossiers|Selecionar todas as pastas|Alle Ordner auswählen|تحديد كل المجلدات|सभी फ़ोल्डर चुनें|选择所有文件夹|Выбрать все папки|すべてのフォルダを選択
+{n} selected|{n} seleccionados|{n} sélectionnés|{n} selecionados|{n} ausgewählt|تم تحديد {n}|{n} चुने गए|已选 {n} 项|выбрано: {n}|{n} 件選択中
+Selected items|Elementos seleccionados|Éléments sélectionnés|Itens selecionados|Ausgewählte Elemente|العناصر المحددة|चुने हुए आइटम|已选项目|Выбранное|選択中の項目
+Clear selection|Quitar selección|Effacer la sélection|Limpar seleção|Auswahl aufheben|إلغاء التحديد|चयन हटाएँ|取消选择|Снять выделение|選択を解除
+Create share link|Crear enlace para compartir|Créer un lien de partage|Criar link de partilha|Freigabelink erstellen|إنشاء رابط مشاركة|शेयर लिंक बनाएँ|创建分享链接|Создать ссылку|共有リンクを作成
+Copy link|Copiar enlace|Copier le lien|Copiar link|Link kopieren|نسخ الرابط|लिंक कॉपी करें|复制链接|Копировать ссылку|リンクをコピー
+Duplicate|Duplicar|Dupliquer|Duplicar|Duplizieren|تكرار|डुप्लीकेट|创建副本|Дублировать|複製
+Move|Mover|Déplacer|Mover|Verschieben|نقل|ले जाएँ|移动|Переместить|移動
+Copy to|Copiar a|Copier vers|Copiar para|Kopieren nach|نسخ إلى|यहाँ कॉपी करें|复制到|Копировать в|コピー先
+Copy|Copiar|Copier|Copiar|Kopieren|نسخ|कॉपी|复制|Копировать|コピー
+Rename|Renombrar|Renommer|Mudar o nome|Umbenennen|إعادة تسمية|नाम बदलें|重命名|Переименовать|名前を変更
+Download|Descargar|Télécharger|Transferir|Herunterladen|تنزيل|डाउनलोड|下载|Скачать|ダウンロード
+Download as ZIP|Descargar como ZIP|Télécharger en ZIP|Transferir como ZIP|Als ZIP herunterladen|تنزيل كملف ZIP|ZIP में डाउनलोड|下载为 ZIP|Скачать ZIP|ZIP でダウンロード
+Download as one ZIP|Descargar en un ZIP|Télécharger en un ZIP|Transferir num ZIP|Als ein ZIP herunterladen|تنزيل في ملف ZIP واحد|एक ZIP में डाउनलोड|打包为一个 ZIP|Скачать одним ZIP|1つの ZIP でダウンロード
+Download all|Descargar todo|Tout télécharger|Transferir tudo|Alles herunterladen|تنزيل الكل|सब डाउनलोड करें|全部下载|Скачать всё|すべてダウンロード
+Download, {x}|Descargar, {x}|Télécharger, {x}|Transferir, {x}|Herunterladen, {x}|تنزيل، {x}|डाउनलोड, {x}|下载，{x}|Скачать, {x}|ダウンロード、{x}
+Move to trash|Mover a la papelera|Mettre à la corbeille|Mover para o lixo|In den Papierkorb|نقل إلى المهملات|ट्रैश में डालें|移到回收站|В корзину|ゴミ箱へ
+Move “{x}” to|Mover «{x}» a|Déplacer « {x} » vers|Mover “{x}” para|„{x}“ verschieben nach|نقل «{x}» إلى|“{x}” को यहाँ ले जाएँ|将“{x}”移动到|Переместить «{x}» в|「{x}」の移動先
+Copy “{x}” to|Copiar «{x}» a|Copier « {x} » vers|Copiar “{x}” para|„{x}“ kopieren nach|نسخ «{x}» إلى|“{x}” को यहाँ कॉपी करें|将“{x}”复制到|Копировать «{x}» в|「{x}」のコピー先
+Move {n} items to|Mover {n} elementos a|Déplacer {n} éléments vers|Mover {n} itens para|{n} Elemente verschieben nach|نقل {n} عناصر إلى|{n} आइटम यहाँ ले जाएँ|将 {n} 项移动到|Переместить объекты ({n}) в|{n} 項目の移動先
+Copy {n} items to|Copiar {n} elementos a|Copier {n} éléments vers|Copiar {n} itens para|{n} Elemente kopieren nach|نسخ {n} عناصر إلى|{n} आइटम यहाँ कॉपी करें|将 {n} 项复制到|Копировать объекты ({n}) в|{n} 項目のコピー先
+It is here now|Está aquí ahora|Il est ici|Está aqui agora|Liegt jetzt hier|موجود هنا الآن|अभी यहाँ है|当前在此|Сейчас здесь|現在ここ
+Current|Actual|Actuel|Atual|Aktuell|الحالي|मौजूदा|当前|Текущая|現在
+“{x}” moved to trash|«{x}» movido a la papelera|« {x} » mis à la corbeille|“{x}” movido para o lixo|„{x}“ in den Papierkorb verschoben|نُقل «{x}» إلى المهملات|“{x}” ट्रैश में डाला गया|“{x}”已移到回收站|«{x}» — в корзине|「{x}」をゴミ箱に移動しました
+{n} items moved to trash|{n} elementos en la papelera|{n} éléments mis à la corbeille|{n} itens no lixo|{n} Elemente in den Papierkorb verschoben|نُقلت {n} عناصر إلى المهملات|{n} आइटम ट्रैश में डाले गए|{n} 项已移到回收站|В корзине объектов: {n}|{n} 項目をゴミ箱に移動しました
+{n} items moved|{n} elementos movidos|{n} éléments déplacés|{n} itens movidos|{n} Elemente verschoben|تم نقل {n} عناصر|{n} आइटम ले जाए गए|已移动 {n} 项|Перемещено: {n}|{n} 項目を移動しました
+{n} files set to “{t}”|{n} archivos: «{t}»|{n} fichiers : « {t} »|{n} ficheiros: “{t}”|{n} Dateien: „{t}“|{n} ملفات: «{t}»|{n} फ़ाइलें: “{t}”|{n} 个文件已设为“{t}”|Файлы ({n}): «{t}»|{n} 件を「{t}」にしました
+Moved to “{x}”|Movido a «{x}»|Déplacé vers « {x} »|Movido para “{x}”|Nach „{x}“ verschoben|نُقل إلى «{x}»|“{x}” में ले जाया गया|已移动到“{x}”|Перемещено в «{x}»|「{x}」に移動しました
+Copying “{x}”…|Copiando «{x}»…|Copie de « {x} »…|A copiar “{x}”…|„{x}“ wird kopiert…|جارٍ نسخ «{x}»…|“{x}” कॉपी हो रहा है…|正在复制“{x}”…|Копируется «{x}»…|「{x}」をコピー中…
+Copying {n} items…|Copiando {n} elementos…|Copie de {n} éléments…|A copiar {n} itens…|{n} Elemente werden kopiert…|جارٍ نسخ {n} عناصر…|{n} आइटम कॉपी हो रहे हैं…|正在复制 {n} 项…|Копируется объектов: {n}…|{n} 項目をコピー中…
+“{x}” copied to “{x}”|«{x}» copiado a «{x}»|« {x} » copié vers « {x} »|“{x}” copiado para “{x}”|„{x}“ nach „{x}“ kopiert|نُسخ «{x}» إلى «{x}»|“{x}” को “{x}” में कॉपी किया|“{x}”已复制到“{x}”|«{x}» скопирован в «{x}»|「{x}」を「{x}」にコピーしました
+{n} items copied to “{x}”|{n} elementos copiados a «{x}»|{n} éléments copiés vers « {x} »|{n} itens copiados para “{x}”|{n} Elemente nach „{x}“ kopiert|نُسخت {n} عناصر إلى «{x}»|{n} आइटम “{x}” में कॉपी हुए|已将 {n} 项复制到“{x}”|Скопировано в «{x}»: {n}|{n} 項目を「{x}」にコピーしました
+{n} items duplicated|{n} elementos duplicados|{n} éléments dupliqués|{n} itens duplicados|{n} Elemente dupliziert|تم تكرار {n} عناصر|{n} आइटम डुप्लीकेट हुए|已创建 {n} 个副本|Создано копий: {n}|{n} 項目を複製しました
+“{x}” made|«{x}» creado|« {x} » créé|“{x}” criado|„{x}“ erstellt|تم إنشاء «{x}»|“{x}” बन गया|已创建“{x}”|«{x}» создан|「{x}」を作成しました
+Link copied. It opens after logging in|Enlace copiado. Se abre al iniciar sesión|Lien copié. Il s'ouvre après connexion|Link copiado. Abre depois de iniciar sessão|Link kopiert. Er öffnet sich nach der Anmeldung|تم نسخ الرابط. يُفتح بعد تسجيل الدخول|लिंक कॉपी हुआ। लॉग इन के बाद खुलेगा|链接已复制，登录后可打开|Ссылка скопирована. Откроется после входа|リンクをコピーしました。ログイン後に開きます
+Link copied|Enlace copiado|Lien copié|Link copiado|Link kopiert|تم نسخ الرابط|लिंक कॉपी हुआ|链接已复制|Ссылка скопирована|リンクをコピーしました
+Share link copied|Enlace para compartir copiado|Lien de partage copié|Link de partilha copiado|Freigabelink kopiert|تم نسخ رابط المشاركة|शेयर लिंक कॉपी हुआ|分享链接已复制|Ссылка скопирована|共有リンクをコピーしました
+Copying was blocked. Select the link and copy it.|No se pudo copiar. Selecciona el enlace y cópialo.|Copie bloquée. Sélectionnez le lien et copiez-le.|A cópia foi bloqueada. Selecione o link e copie-o.|Kopieren wurde blockiert. Markiere den Link und kopiere ihn.|تعذّر النسخ. حدّد الرابط وانسخه.|कॉपी नहीं हो सका। लिंक चुनकर कॉपी करें।|复制被阻止。请选中链接手动复制。|Копирование заблокировано. Выделите ссылку и скопируйте.|コピーできませんでした。リンクを選択してコピーしてください。
+Best quality kept here|La mejor calidad guardada aquí|Meilleure qualité conservée ici|Melhor qualidade guardada aqui|Beste hier gespeicherte Qualität|أفضل جودة محفوظة هنا|यहाँ रखी सबसे अच्छी गुणवत्ता|此处保存的最佳画质|Лучшее сохранённое качество|保存されている最高画質
+Original|Original|Original|Original|Original|الأصلي|मूल|原始文件|Оригинал|オリジナル
+Smaller copies, as MP4|Copias más pequeñas, en MP4|Copies plus légères, en MP4|Cópias mais pequenas, em MP4|Kleinere Kopien als MP4|نسخ أصغر بصيغة MP4|छोटी कॉपी, MP4 में|更小的 MP4 副本|Копии поменьше, MP4|小さいコピー（MP4）
+Small|Pequeño|Petit|Pequeno|Klein|صغير|छोटा|小|Маленький|小
+Smallest|Mínimo|Très petit|Mínimo|Kleinste|الأصغر|सबसे छोटा|最小|Самый маленький|最小
+about {x}|aprox. {x}|environ {x}|cerca de {x}|etwa {x}|حوالي {x}|लगभग {x}|约 {x}|около {x}|約 {x}
+Getting your {n}p copy ready…|Preparando tu copia de {n}p…|Préparation de votre copie {n}p…|A preparar a sua cópia de {n}p…|Deine {n}p-Kopie wird vorbereitet…|جارٍ تجهيز نسخة {n}p…|आपकी {n}p कॉपी तैयार हो रही है…|正在准备 {n}p 副本…|Готовим копию {n}p…|{n}p のコピーを準備中…
+Making your {n}p copy|Creando tu copia de {n}p|Création de votre copie {n}p|A criar a sua cópia de {n}p|Deine {n}p-Kopie entsteht|جارٍ إنشاء نسخة {n}p|आपकी {n}p कॉपी बन रही है|正在生成 {n}p 副本|Создаём копию {n}p|{n}p のコピーを作成中
+Your {n}p copy is downloading|Tu copia de {n}p se está descargando|Votre copie {n}p se télécharge|A sua cópia de {n}p está a ser transferida|Deine {n}p-Kopie wird heruntergeladen|يتم تنزيل نسخة {n}p|आपकी {n}p कॉपी डाउनलोड हो रही है|{n}p 副本正在下载|Копия {n}p скачивается|{n}p のコピーをダウンロード中
+Getting “{x}” ready…|Preparando «{x}»…|Préparation de « {x} »…|A preparar “{x}”…|„{x}“ wird vorbereitet…|جارٍ تجهيز «{x}»…|“{x}” तैयार हो रहा है…|正在准备“{x}”…|Готовим «{x}»…|「{x}」を準備中…
+Zipping {n} file|Comprimiendo {n} archivo|Compression de {n} fichier|A comprimir {n} ficheiro|{n} Datei wird gepackt|جارٍ ضغط {n} ملف|{n} फ़ाइल ZIP हो रही है|正在打包 {n} 个文件|Упаковка файлов: {n}|{n} 件を ZIP 化中
+Zipping {n} files|Comprimiendo {n} archivos|Compression de {n} fichiers|A comprimir {n} ficheiros|{n} Dateien werden gepackt|جارٍ ضغط {n} ملفات|{n} फ़ाइलें ZIP हो रही हैं|正在打包 {n} 个文件|Упаковка файлов: {n}|{n} 件を ZIP 化中
+“{x}” is downloading|«{x}» se está descargando|« {x} » se télécharge|“{x}” está a ser transferido|„{x}“ wird heruntergeladen|يتم تنزيل «{x}»|“{x}” डाउनलोड हो रहा है|“{x}”正在下载|«{x}» скачивается|「{x}」をダウンロード中
+Download cancelled|Descarga cancelada|Téléchargement annulé|Transferência cancelada|Download abgebrochen|أُلغي التنزيل|डाउनलोड रद्द हुआ|下载已取消|Скачивание отменено|ダウンロードを中止しました
+There are no files in here to download yet.|Aún no hay archivos que descargar aquí.|Il n'y a encore aucun fichier à télécharger ici.|Ainda não há ficheiros para transferir aqui.|Hier gibt es noch keine Dateien zum Herunterladen.|لا توجد ملفات للتنزيل هنا بعد.|यहाँ अभी डाउनलोड के लिए कोई फ़ाइल नहीं है।|这里还没有可下载的文件。|Здесь пока нечего скачивать.|ダウンロードできるファイルがまだありません。
+Open comments|Comentarios abiertos|Commentaires ouverts|Comentários abertos|Offene Kommentare|تعليقات مفتوحة|खुली टिप्पणियाँ|未解决的评论|Открытые комментарии|未解決のコメント
+Quick copy|Copia rápida|Copie rapide|Cópia rápida|Schnellkopie|نسخة سريعة|त्वरित कॉपी|快速副本|Быстрая копия|簡易コピー
+Ready to watch and share. The full-quality file replaces this copy when its upload finishes.|Lista para ver y compartir. El archivo en máxima calidad la reemplaza al terminar la subida.|Prête à regarder et partager. Le fichier en pleine qualité la remplace une fois importé.|Pronta para ver e partilhar. O ficheiro em qualidade total substitui-a quando o envio terminar.|Bereit zum Ansehen und Teilen. Die Datei in voller Qualität ersetzt sie nach dem Hochladen.|جاهزة للمشاهدة والمشاركة. يحل محلها الملف بجودة كاملة عند انتهاء الرفع.|देखने और शेयर करने के लिए तैयार। अपलोड पूरा होते ही पूरी गुणवत्ता वाली फ़ाइल इसकी जगह ले लेगी।|可观看和分享。上传完成后由完整画质文件替换。|Можно смотреть и делиться. После загрузки её заменит файл в полном качестве.|視聴・共有できます。アップロード完了後に高画質版へ置き換わります。

@@ -1,9 +1,8 @@
 // The card a share link is made and changed in. Clients who get one need no account.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Dialog, Picture, Mark, toast, google, copyText } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Dialog, Picture, Mark, toast, google, copyText, lang } from './ui.js';
 import { changed } from './actions.js';
 
 const dateStr = (t) => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
-const list = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
 // What the link shows, with the watermark drawn on it as clients will see it.
 function Look({ target, mark }) {
@@ -12,11 +11,17 @@ function Look({ target, mark }) {
   return html`<div class="share-look n${pics.length}">${pics.length ? pics.map((v) => html`<${Picture} key=${v.id} v=${v} base="" style=${pics.length === 1 && v.width ? { aspectRatio: `${v.width}/${v.height}` } : undefined}>${mark && html`<${Mark} name=${mark} />`}<//>`) : html`<${Icon} i=${target.asset_id ? 'file' : 'folder'} size="34" />${mark && html`<${Mark} name=${mark} />`}`}</div>`;
 }
 
-export function ShareDialog({ target, share, project, name, me, settings, onClose, onChange }) {
+// Starts from what was chosen for new links in Settings.
+export function ShareDialog(props) {
+  const { data } = useLoad(() => (props.share ? Promise.resolve({}) : api('/brand').catch(() => ({}))), []);
+  if (!data) return null;
+  return html`<${Card} ...${props} usual=${data.links || {}} />`;
+}
+function Card({ target, share, project, name, me, settings, onClose, onChange, usual }) {
   const [s, setS] = useState(share || null), [err, setErr] = useState(''), [open, setOpen] = useState(false), [renaming, rename] = useState(false), [busy, setBusy] = useState(false);
   const [o, put] = useState({
-    title: share?.title ?? name ?? '', allow_comments: share?.allow_comments ?? true, allow_approve: share?.allow_approve ?? true, allow_download: share?.allow_download ?? false, watermark: share?.watermark ?? false, signin: share?.signin ?? false,
-    usePw: !!share?.has_password, password: '', expires: share?.expires_at ? dateStr(share.expires_at) : '',
+    title: share?.title ?? name ?? '', allow_comments: share?.allow_comments ?? usual.allow_comments ?? true, allow_approve: share?.allow_approve ?? usual.allow_approve ?? true, allow_download: share?.allow_download ?? usual.allow_download ?? false, watermark: share?.watermark ?? usual.watermark ?? false, signin: share?.signin ?? false,
+    usePw: share ? !!share.has_password : !!usual.password, password: '', expires: share?.expires_at ? dateStr(share.expires_at) : !share && usual.days ? dateStr(Date.now() + usual.days * 86_400_000) : '',
   });
   const sent = useRef(''), queue = useRef(Promise.resolve());
   const bodyOf = (x) => ({
@@ -45,11 +50,10 @@ export function ShareDialog({ target, share, project, name, me, settings, onClos
   if (project?.restricted && !share) return html`<${Dialog} title="This project is locked" onClose=${onClose}><p>Nothing in “${project.name}” can be shared while it is locked. Unlock it in Project settings first.</p><footer><button class="btn" onClick=${onClose}>Not now</button><button class="btn primary" onClick=${settings}>Open settings</button></footer><//>`;
 
   const row = (k, icon, label, small) => html`<label class="opt"><${Icon} i=${icon} size="17" /><span>${label}${small && html`<small>${small}</small>`}</span><input type="checkbox" class="switch" role="switch" checked=${o[k]} onChange=${(e) => set({ [k]: e.target.checked }, k === 'usePw' && e.target.checked)} /></label>`;
-  const can = ['view', o.allow_comments && 'comment', o.allow_approve && 'approve', o.allow_download && 'download'].filter(Boolean);
-  const facts = `${o.signin ? 'Anyone with a Google account' : 'Anyone with the link'} can ${list(can)}${o.usePw ? ', with a password' : ''}${o.expires ? `, until ${new Date(`${o.expires}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}.`;
+  const facts = [o.signin ? 'Anyone with a Google account can view it' : 'Anyone with the link can view it', o.allow_comments && 'Comments', o.allow_approve && 'Approvals', o.allow_download && 'Downloads', o.usePw && 'Password', o.expires && `Until ${new Date(`${o.expires}T12:00`).toLocaleDateString(lang(), { day: 'numeric', month: 'short' })}`].filter(Boolean).join(' · ');
   const at = target ?? { asset_id: share.asset_id, folder_id: share.folder_id, project_id: share.project_id }, letter = me?.name || 'G';
   const heading = renaming ? html`<input class="share-name" aria-label="Link name" value=${o.title} maxlength="200" ref=${(el) => { if (el && !el.dataset.on) { el.dataset.on = 1; el.focus(); el.select(); } }} onInput=${(e) => set({ title: e.target.value }, true)} onBlur=${() => { rename(false); save(o); }} onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.target.blur(); } }} />`
-    : html`<button class="share-title" title="Rename this link" onClick=${() => rename(true)}><h2>${o.title.trim() || name}</h2><${Icon} i="pen" size="15" /></button>`;
+    : html`<button class="share-title" title="Rename this link" onClick=${() => rename(true)}><h2 translate="no">${o.title.trim() || name}</h2><${Icon} i="pen" size="15" /></button>`;
   return html`<${Dialog} title=${share ? 'Edit share link' : 'Create share link'} cls="share-dialog" top=${heading} onClose=${s ? done : onClose}>
     ${s && html`<div class="copy share-url"><${Icon} i="link" size="16" /><input readonly aria-label="Share link" value=${s.url} onFocus=${(e) => e.target.select()} />
       <a class="icon-btn" aria-label="Send on WhatsApp" title="Send on WhatsApp" href=${`https://wa.me/?text=${encodeURIComponent(`${s.title}\n${s.url}`)}`} target="_blank" rel="noopener"><${Icon} i="chat" size="18" /></a>

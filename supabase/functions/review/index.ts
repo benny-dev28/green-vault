@@ -240,10 +240,10 @@ async function answer(req: any, ip: string) {
     later(rpc('review_visit', { share_owner: owner, share_id: share.id, ...(viewer && { viewer_email: viewer.email, viewer_name: viewer.name }) }));
     // Send along what the page will ask for next, so it opens after one trip instead of three.
     const only = share.asset_id ? [...files.values()][0] : null;
-    const [who, first, said] = await Promise.all([ownerOf(owner), only ? detail(only) : contents(share.folder_id || null), only ? talk(last(only).id) : null]);
+    const [brand, who, first, said] = await Promise.all([one(owner, 'mine', 'brand'), ownerOf(owner), only ? detail(only) : contents(share.folder_id || null), only ? talk(last(only).id) : null]);
     return {
       title: share.title, from: who?.user_metadata?.name || 'The owner', asset_id: share.asset_id, root: share.folder_id, mail: mailReady(), viewer,
-      allow_download: share.allow_download, allow_comments: share.allow_comments, allow_approve: share.allow_approve, watermark: !!share.watermark,
+      allow_download: share.allow_download, allow_comments: share.allow_comments, allow_approve: share.allow_approve, watermark: !!share.watermark, brand: { logo: brand?.logo, header: brand?.header, accent: brand?.accent },
       ahead: only ? { [`/assets/${only.id}`]: first, [`/versions/${last(only).id}/comments`]: said } : { '/contents': first },
     };
   }

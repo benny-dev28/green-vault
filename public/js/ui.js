@@ -1,7 +1,9 @@
-import { html, useState, useEffect, useRef } from '../vendor/preact.js';
+import { html, useState, useEffect, useRef } from './html.js';
 import { api, fileUrl, toHref, navigate } from './backend.js';
 import { Living } from './living.js';
-export * from '../vendor/preact.js';
+export * from './html.js';
+import { lang, speak } from './lang.js';
+export { lang, tr, LANGS } from './lang.js';
 export * from './backend.js';
 
 export const APP = document.querySelector('meta[name=app-name]').content;
@@ -25,7 +27,8 @@ export function bytes(n) {
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
   const i = Math.min(4, Math.floor(Math.log(n) / Math.log(1000)));
   const x = n / 1000 ** i;
-  return `${i > 1 && x < 10 ? x.toFixed(1) : Math.round(x)} ${u[i]}`;
+  const said = `${i > 1 && x < 10 ? x.toFixed(1) : Math.round(x)} ${u[i]}`;
+  return document.documentElement.dir === 'rtl' ? `\u2066${said}\u2069` : said; // keeps the number before the unit
 }
 export function ago(t) {
   const s = (Date.now() - t) / 1000;
@@ -33,7 +36,7 @@ export function ago(t) {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} hr ago`;
   if (s < 604800) return `${Math.floor(s / 86400)} d ago`;
-  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(t).toLocaleDateString(lang(), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 export function left(s) {
   if (!(s >= 0) || s > 86400) return '';
@@ -72,10 +75,17 @@ export function setPref(k, v) {
   dispatchEvent(new Event('prefs'));
 }
 
+// Both take effect at once, without loading the page again, so uploads carry on.
+export function setTheme(to) {
+  setPref('theme', to); document.documentElement.dataset.theme = to;
+  const bar = document.querySelector('meta[name=theme-color]'); if (bar) bar.content = to === 'light' ? '#e6ece8' : '#040605';
+}
+export async function setLang(to) { try { await speak(to); setPref('lang', to); dispatchEvent(new Event('language')); } catch { toast("That language couldn't be loaded. Check your connection and try again."); } }
+
 // ---- brand
 export const Logo = ({ size = 28 }) => html`<svg class="logo" width=${size} height=${size} viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2fc87a" /><g fill="none" stroke="#08140d" stroke-width="2.6" stroke-linecap="round"><circle cx="16" cy="16" r="8.2" /><path d="M16 16V11.6M16 16l3.8 2.2M16 16l-3.8 2.2" /></g></svg>`;
 // The last word of the name is set in green.
-export const Wordmark = () => { const w = APP.split(' '), last = w.length > 1 ? w.pop() : ''; return html`<span class="word">${w.join(' ')}${last && html` <em>${last}</em>`}</span>`; };
+export const Wordmark = () => { const w = APP.split(' '), last = w.length > 1 ? w.pop() : ''; return html`<span class="word" translate="no">${w.join(' ')}${last && html` <em translate="no">${last}</em>`}</span>`; };
 
 // ---- icons
 const P = {
@@ -92,6 +102,8 @@ const P = {
   up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', down: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   fold: '<path d="M6 9.5l6 6 6-6"/>', view: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', board: '<rect x="4" y="4" width="4.6" height="16" rx="1.5"/><rect x="10" y="4" width="4.6" height="10" rx="1.5"/><rect x="16" y="4" width="4.6" height="13" rx="1.5"/>', addfolder: '<path d="M20 11V9.5a2 2 0 0 0-2-2h-7L9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M18 14v7M14.5 17.5h7"/>', tag: '<circle cx="12" cy="12" r="8"/><path d="M8.5 12.2l2.400 2.400 4.600-4.900"/>',
   copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/>', archive: '<path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/>', image: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4.5 16.5l4.5-4 3.5 3 3-2.5 4 3.5M15.5 9.5h.01"/>', move: '<path d="M4 12h15M13 6l6 6-6 6"/>',
+  globe: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>', theme: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>', sun: '<circle cx="12" cy="12" r="3.800"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/>', out: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>',
+  brand: '<path d="M12 3.500l2.300 4.900 5.200.700-3.800 3.700.900 5.200-4.600-2.500L7.400 18l.900-5.200L4.500 9.100l5.200-.700z"/>', chart: '<path d="M5 19V11M12 19V5M19 19v-5"/>', disk: '<ellipse cx="12" cy="6.500" rx="7.500" ry="3"/><path d="M4.500 6.500v11c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3v-11M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3"/>', keys: '<rect x="3" y="6" width="18" height="12" rx="2.500"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', shield: '<path d="M12 3.500l7 2.500v5.500c0 4.300-2.900 7.400-7 9-4.100-1.600-7-4.700-7-9V6z"/>', mail: '<rect x="3.500" y="5.500" width="17" height="13" rx="2.500"/><path d="M4 7.500l8 5.500 8-5.500"/>', phone: '<rect x="7" y="3" width="10" height="18" rx="2.500"/><path d="M11 18h2"/>', person: '<circle cx="12" cy="8.500" r="3.800"/><path d="M4.500 20c.800-4 3.800-6 7.500-6s6.700 2 7.500 6"/>',
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v5"/>',
   link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
   chat: '<path d="M4.5 19.500l1.200-3.900a8 8 0 1 1 3 2.800z"/><path d="M9.300 9.200c.200 3 2.600 5.300 5.500 5.600"/>', send: '<path d="M20.500 3.500L10 14M20.500 3.500L14 20.500l-4-6.500-6.500-4z"/>', clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>', eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>', copyto: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8.500 13.200h7M12.700 10.400l2.800 2.800-2.800 2.800"/>',
@@ -103,7 +115,7 @@ const P = {
   full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', pen: '<path d="M4 20l1-4L16.5 4.5l3 3L8 19zM14 7l3 3"/>',
   comment: '<path d="M4 5h16v11H11l-5 4v-4H4z"/>', lock: '<path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>', undo: '<path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/>',
 };
-export const Icon = ({ i, size = 20 }) => html`<svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"
+export const Icon = ({ i, size = 20 }) => html`<svg class="icon i-${i}" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"
   dangerouslySetInnerHTML=${{ __html: P[i] }} />`;
 
 // ---- messages
@@ -176,7 +188,7 @@ export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn', 
   }, [open]);
   return html`<div class="menu" ref=${ref}>
     <button class=${cls} aria-label=${label} aria-expanded=${open} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); set(!open); }}>${children || html`<${Icon} i=${icon} />`}</button>
-    ${open && html`<div class=${`menu-list ${items.some((it) => it?.pill) ? 'labels' : ''}`} key=${into ? into.label : 'top'} ref=${place}>${into ? html`<button class="menu-back" onClick=${(e) => { e.preventDefault(); e.stopPropagation(); setInto(null); }}><${Icon} i="left" size="16" /><span>${into.label}</span></button>` : head && html`<p class="menu-head">${head}</p>`}${(into ? into.into : items).filter(Boolean).map((it) => it.title ? html`<p class="menu-head">${it.title}</p>` : html`${it.line && html`<hr />`}<button class=${it.pill ? `label s-${it.pill}` : it.clear ? 'clear' : it.danger ? 'danger' : ''} aria-current=${it.pill && it.on ? 'true' : undefined} role=${it.flip ? 'switch' : undefined} aria-checked=${it.flip ? !!it.on : undefined} onClick=${(e) => { e.stopPropagation(); if (it.into) { e.preventDefault(); return setInto(it); } if (!it.flip) set(false); it.run(); }}>${it.icon && html`<${Icon} i=${it.icon} size="17" />`}<span>${it.label}${it.tag && html`<em>${it.tag}</em>`}</span>${it.note && html`<small>${it.note}</small>`}${it.into && html`<${Icon} i="right" size="15" />`}${it.count > 0 && html`<small>${it.count}</small>`}${it.pill ? '' : it.flip ? html`<i class="flip"></i>` : it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
+    ${open && html`<div class=${`menu-list ${items.some((it) => it?.pill) ? 'labels' : ''}`} key=${into ? into.label : 'top'} ref=${place}>${into ? html`<button class="menu-back" onClick=${(e) => { e.preventDefault(); e.stopPropagation(); setInto(null); }}><${Icon} i="left" size="16" /><span>${into.label}</span></button>` : head && html`<div class="menu-head">${head}</div>`}${(into ? into.into : items).filter(Boolean).map((it) => it.title ? html`<p class="menu-head">${it.title}</p>` : html`${it.line && html`<hr />`}<button class=${it.pill ? `label s-${it.pill}` : it.clear ? 'clear' : it.danger ? 'danger' : ''} aria-current=${it.pill && it.on ? 'true' : undefined} role=${it.flip ? 'switch' : undefined} aria-checked=${it.flip ? !!it.on : undefined} onClick=${(e) => { e.stopPropagation(); if (it.into) { e.preventDefault(); return setInto(it); } if (!it.flip) set(false); it.run(); }}>${it.icon && html`<${Icon} i=${it.icon} size="17" />`}<span translate=${it.own ? 'no' : undefined}>${it.label}${it.tag && html`<em>${it.tag}</em>`}</span>${it.note && html`<small>${it.note}</small>`}${it.into && html`<${Icon} i="right" size="15" />`}${it.count > 0 && html`<small>${it.count}</small>`}${it.pill ? '' : it.flip ? html`<i class="flip"></i>` : it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
   </div>`;
 }
 
@@ -215,7 +227,7 @@ export function Peek({ v, base = '' }) {
     onTimeUpdate=${(e) => { if (!v.clip && e.target.currentTime > from + 3) e.target.currentTime = from; }} />${ready && html`<i class="peek-bar"></i>`}`;
 }
 
-const dayOf = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(new Date(t).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+const dayOf = (t) => new Date(t).toLocaleDateString(lang() === 'en' ? undefined : lang(), { day: 'numeric', month: 'short', ...(new Date(t).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 export const factsOf = (a) => [a.where, dayOf(a.version.created_at), bytes(a.bytes ?? a.version.size)].filter(Boolean).join(' · ');
 export const Tick = ({ on, set, label }) => html`<label class="tick" title=${label}><input type="checkbox" checked=${on} aria-label=${label} onClick=${(e) => { e.stopPropagation(); set(e.target.checked, e.shiftKey); }} /></label>`;
 export const Picture = ({ v, base, size = 34, style, children }) => html`<div class="thumb" style=${style}>${v.thumb && fileUrl(base, 'thumb', v) ? html`<img src=${fileUrl(base, 'thumb', v)} alt="" loading="lazy" />` : html`<span class="ph"><${Icon} i=${v.kind === 'audio' ? 'audio' : 'file'} size=${size} /></span>`}${children}</div>`;
@@ -223,6 +235,15 @@ export const Picture = ({ v, base, size = 34, style, children }) => html`<div cl
 export const Tip = ({ children, k }) => html`<i class="tip" aria-hidden="true"><b>${children}</b>${k && html`<kbd>${k}</kbd>`}</i>`;
 // The watermark: the first letter of the owner's name in a circle. It scales with whatever it sits on.
 export const Mark = ({ name }) => html`<svg class="wmark" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.500" /><text x="20" y="27" text-anchor="middle">${([...String(name).trim()][0] || 'G').toUpperCase()}</text></svg>`;
+// The colour a client page wears, made readable on the theme it is shown in.
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const lightOf = (c) => { const [r, g, b] = c.map((x) => { const v = x / 255; return v <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+export function brandLook(accent) {
+  if (!accent) return undefined;
+  let c = rgbOf(accent); const day = prefs().theme === 'light', to = day ? 0 : 255;
+  for (let i = 0; i < 12 && (day ? lightOf(c) > 0.24 : lightOf(c) < 0.16); i++) c = c.map((x) => Math.round(x + (to - x) * 0.1));
+  return { '--accent': `rgb(${c.join(' ')})`, '--glow': c.join(' '), '--on': lightOf(c) > 0.3 ? '#07100b' : '#ffffff' };
+}
 // A file. The owner's pages add a tick box, a status and a menu; clients see their own verdict on it.
 export function AssetCard({ a, base, href, menu, drag, tick, stat, mark, view = {} }) {
   const v = a.version, [over, hover] = usePeek(), verdict = !stat && ['approved', 'changes'].includes(a.status);
@@ -231,7 +252,7 @@ export function AssetCard({ a, base, href, menu, drag, tick, stat, mark, view = 
     <${Picture} v=${v} base=${base}>${over && view.play !== false && v.kind === 'video' && v.playable && html`<${Peek} v=${v} base=${base} />`}
       ${mark && ['video', 'image'].includes(v.kind) && html`<${Mark} name=${mark} />`}${v.duration ? html`<span class="dur">${clock(v.duration)}</span>` : ''}
       ${v.n > 1 && html`<span class="ver">v${v.n}</span>`}${v.draft && html`<span class="draft" title="Ready to watch and share. The full-quality file replaces this copy when its upload finishes.">Quick copy</span>`}<//>
-    <div class="card-body"><h3 title=${a.name}>${a.name}</h3>${menu}
+    <div class="card-body"><h3 title=${a.name} translate="no">${a.name}</h3>${menu}
       ${(view.info !== false || a.comments > 0) && html`<p>${verdict ? html`<${Status} s=${a.status} />` : html`<span class="note-line">${view.info !== false && factsOf(a)}</span>`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p>`}</div>${stat}
   </article>`;
 }
@@ -262,10 +283,10 @@ const MOVING = {
 export const Art = ({ look, still, id = '' }) => html`<img class="cover-pic" src=${coverFile(COVERS[look][0])} alt="" draggable=${false} />${!still && html`<span class="scene ${COVERS[look][0]}" aria-hidden="true" style=${{ '--late': `${-(mix(id) % 30)}s` }}>${MOVING[COVERS[look][0]]()}</span>`}`;
 export const Cover = ({ id, look, picture, name, sub, chips }) => html`<div class="cover" style=${{ '--shade': picture ? '#06120e' : COVERS[look][2] }}>${picture ? html`<${Living} src=${picture} id=${id} />` : html`<${Art} id=${id} look=${look} />`}
       ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="14" /></span>`)}</span>`}
-      <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>`;
+      <div class="cover-text"><h3 title=${name} translate="no">${name}</h3><p>${sub}</p></div></div>`;
 export const Tile = ({ foot, href, menu, cls = '', drop, ...cover }) => html`<article class="card tile ${cls}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${cover.name} />
     <${Cover} ...${cover} /><div class="tile-foot"><span>${foot}</span>${menu}</div></article>`;
 // A folder inside a project, like one on a computer, with a look at what it holds. Only projects have cover art.
 export const FolderCard = ({ f, href, menu, drop, base = '', tick }) => html`<article class="card folder ${tick?.on ? 'picked' : ''}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${f.name} />${tick && html`<${Tick} ...${tick} />`}
     <div class="peeks n${f.peek?.length || 0}">${f.peek?.length ? f.peek.map((x, i) => (x.version ? html`<${Picture} key=${i} v=${x.version} base=${base} size="20" />` : html`<div class="thumb" key=${i}><span class="ph"><${Icon} i="folder" size="22" /></span></div>`)) : html`<div class="thumb"><span class="ph"><${Icon} i="folder" size="30" /></span></div>`}</div>
-    <div class="card-body"><h3 title=${f.name}>${f.name}</h3>${menu}<p><span class="note-line">${[f.items ? plural(f.items, 'item') : 'Empty', f.bytes > 0 && bytes(f.bytes)].filter(Boolean).join(' · ')}</span></p></div></article>`;
+    <div class="card-body"><h3 title=${f.name} translate="no">${f.name}</h3>${menu}<p><span class="note-line">${[f.items ? plural(f.items, 'item') : 'Empty', f.bytes > 0 && bytes(f.bytes)].filter(Boolean).join(' · ')}</span></p></div></article>`;

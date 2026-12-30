@@ -46,6 +46,7 @@ export async function createApp(config, log = console.log) {
   app.use('/api', () => { throw new HttpError(404, 'Not found'); });
 
   const vendor = (url, file) => app.get(url, (_req, res) => res.sendFile(path.join(root, 'node_modules', file), { maxAge: '7d' }));
+  vendor('/vendor/htm.js', 'htm/dist/htm.module.js');
   vendor('/vendor/preact.js', 'htm/preact/standalone.module.js');
   vendor('/vendor/archivo.woff2', '@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2');
   app.use(express.static(path.join(root, 'public'), { index: false, maxAge: 0 }));

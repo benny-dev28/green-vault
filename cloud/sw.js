@@ -11,7 +11,7 @@ self.addEventListener('fetch', (e) => {
     const kept = await cache.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true });
     if (kept) return kept;
     const r = await fetch(e.request);
-    if (r.ok && url.pathname.includes('/vendor/')) cache.put(e.request, r.clone()); // the video tools, once they are needed
+    if (r.ok && /\/(vendor|lang)\//.test(url.pathname)) cache.put(e.request, r.clone()); // the video tools, once they are needed
     return r;
   })());
 });

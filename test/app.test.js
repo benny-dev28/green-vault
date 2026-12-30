@@ -288,6 +288,25 @@ test('videos can be downloaded smaller', async () => {
   await owner('POST', `/api/trash/project/${p.id}`); await owner('DELETE', `/api/trash/project/${p.id}`);
 });
 
+test('branding shows on client pages, and usage adds up', async () => {
+  const logo = `data:image/webp;base64,${'A'.repeat(400)}`, all = (await owner('GET', '/api/usage')).json;
+  assert.equal(all.counts.files, Object.values(all.kinds).reduce((n, x) => n + x.files, 0)); assert.equal(all.projects.reduce((n, x) => n + x.bytes, 0), Object.values(all.kinds).reduce((n, x) => n + x.bytes, 0));
+  assert.equal((await owner('PATCH', '/api/brand', { logo, accent: '#8B5CF6', links: { allow_download: true, days: 14, extra: 1 } })).status, 200);
+  assert.deepEqual((await owner('GET', '/api/brand')).json, { logo, accent: '#8b5cf6', links: { allow_comments: false, allow_approve: false, allow_download: true, watermark: false, password: false, days: 14 } });
+  const share = (await owner('POST', '/api/shares', { folder_id: sub.id })).json;
+  assert.deepEqual((await guest('GET', `/api/s/${share.token}`)).json.brand, { logo, accent: '#8b5cf6' }, 'clients get the look, not the settings');
+  for (const bad of ['data:image/svg+xml;base64,AAAA', 'https://example.com/a.png', `data:image/png;base64,${'A'.repeat(50_000)}`]) assert.equal((await owner('PATCH', '/api/brand', { logo: bad })).status, 400);
+  await owner('PATCH', '/api/brand', { accent: 'red;}' }); assert.equal((await owner('GET', '/api/brand')).json.accent, null);
+  assert.equal((await guest('GET', '/api/brand')).status, 401); assert.equal((await guest('PATCH', '/api/brand', { logo: null })).status, 401);
+  await owner('PATCH', '/api/brand', { logo: null, links: null }); await owner('DELETE', `/api/shares/${share.id}`);
+});
+
+test('every language has every piece of wording', async () => {
+  const at = path.join(import.meta.dirname, '../public/js/lang'), books = await Promise.all(fs.readdirSync(at).map(async (f) => [f, (await import(path.join(at, f))).default])), keys = Object.keys(books[0][1]);
+  assert.equal(books.length, 9);
+  for (const [f, words] of books) { assert.deepEqual(Object.keys(words), keys, f); for (const [k, v] of Object.entries(words)) assert.equal((v.match(/\{[nxt]\}/g) || []).sort().join(), (k.match(/\{[nxt]\}/g) || []).sort().join(), `${f}: ${k}`); }
+});
+
 test('search, recent files and settings', async () => {
   const find = async (q) => (await owner('GET', `/api/search?q=${encodeURIComponent(q)}`)).json;
   const a = await find('CLIP');

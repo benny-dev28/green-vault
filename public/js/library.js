@@ -38,8 +38,8 @@ function ViewPanel({ view, set }) {
 function Crumbs({ steps, here, items, drop }) {
   const hidden = steps.length > 4 ? steps.slice(2, -1) : [], shown = steps.filter((s) => !hidden.includes(s));
   return html`<nav class="trail" aria-label="Where you are">${shown.map((s, i) => html`${i === 2 && hidden.length > 0 && html`<${Menu} label="Folders in between" cls="step" items=${hidden.map((h) => ({ icon: 'folder', label: h.name, run: () => h.go() }))}>…<//><span class="slash">/</span>`}
-      <${Link} key=${s.href} href=${s.href} class="step" title=${s.name} ...${s.to !== undefined && drop(s.to)}>${s.name}<//><span class="slash">/</span>`)}
-    ${items ? html`<${Menu} label=${`Options for ${here}`} cls="step now" items=${items}><h1 title=${here}>${here}</h1><${Icon} i="fold" size="16" /><//>` : html`<h1 class="step now">${here}</h1>`}</nav>`;
+      <${Link} key=${s.href} href=${s.href} class="step" title=${s.name} translate=${s.own ? 'no' : undefined} ...${s.to !== undefined && drop(s.to)}>${s.name}<//><span class="slash">/</span>`)}
+    ${items ? html`<${Menu} label=${`Options for ${here}`} cls="step now" items=${items}><h1 title=${here} translate="no">${here}</h1><${Icon} i="fold" size="16" /><//>` : html`<h1 class="step now">${here}</h1>`}</nav>`;
 }
 
 // Where to move or copy things. Moving stays inside the project; a copy can go to any of them.
@@ -125,12 +125,12 @@ export function Library({ id, folder, group, pane,  setDialog, close, me, upload
   // While something is picked, a click on a card picks it too. A right click opens its menu.
   const handle = (x) => (!me.edit ? {} : {
     onClickCapture: (e) => { if (chosen.length && !e.target.closest('.menu, .tick')) { e.preventDefault(); e.stopPropagation(); toggle(x, !picked.has(key(x)), e.shiftKey); } },
-    onContextMenu: (e) => { const b = e.currentTarget.querySelector('[aria-label^="Options for"]'); if (b && !e.target.closest('.menu-list')) { e.preventDefault(); if (b.getAttribute('aria-expanded') !== 'true') b.click(); } },
+    onContextMenu: (e) => { const b = e.currentTarget.querySelector('.menu > .icon-btn'); if (b && !e.target.closest('.menu-list')) { e.preventDefault(); if (b.getAttribute('aria-expanded') !== 'true') b.click(); } },
     draggable: true, onDragStart: (e) => e.dataTransfer.setData('text/x-item', JSON.stringify((picked.has(key(x)) ? chosen : [x]).map((y) => ({ type: y.type, id: y.id })))),
   });
   // ---- changing
   const tools = toolsFor({ project: data.project, me, setDialog, close, openShare, after: clear }), { move, taking, dropTo, moveTo, copyTo, share } = tools, newFolder = () => tools.newFolder(folder);
-  const setStatus = (list, s) => each(list.filter((x) => x.type !== 'folder'), (x) => api(`/assets/${x.id}`, { method: 'PATCH', body: { status: s } }), list.length > 1 && `${plural(list.length, 'file')} set to ${STATUS[s].toLowerCase()}`);
+  const setStatus = (list, s) => each(list.filter((x) => x.type !== 'folder'), (x) => api(`/assets/${x.id}`, { method: 'PATCH', body: { status: s } }), list.length > 1 && `${plural(list.length, 'file')} set to “${STATUS[s]}”`);
   const items = (x) => [{ icon: 'tag', label: 'Select', run: () => toggle(x, true) }, ...tools.items(x)];
   const more = (x) => me.edit && html`<${Menu} label=${`Options for ${x.name}`} items=${items(x)} />`;
   const self = folder && { type: 'folder', id: folder, name: here, parent_id: data.crumbs.at(-2)?.id ?? null };
@@ -142,11 +142,11 @@ export function Library({ id, folder, group, pane,  setDialog, close, me, upload
       <button class="shelf-name" aria-expanded=${!shut[name]} onClick=${() => setPref('shut', { ...shut, [name]: !shut[name] })}><${Icon} i="fold" size="16" /><h2>${title}</h2><small>${list.length} · ${total(list)}</small></button>${extra}</header>${!shut[name] && body}</section>`;
   const bar = data.assets.length > 0 && Object.keys(used).some((k) => k !== 'none') && html`<div class="mixbar" title=${Object.entries(used).map(([k, n]) => `${STATUS[k]}: ${n}`).join('\n')}>${RANK.filter((k) => used[k]).map((k) => html`<i class="s-${k}" style=${{ flex: used[k] }}></i>`)}</div>`;
   const rows = html`<ul class="files">${assets.map((a) => { const x = { type: 'asset', ...a }, v = a.version; return html`<li key=${a.id} class="card asset ${picked.has(key(x)) ? 'picked' : ''}" ...${handle(x)}><${Link} href="/a/${a.id}" class="card-link" aria-label=${a.name} />${me.edit && html`<${Tick} ...${tickOf(x)} />`}
-      <${Picture} v=${v} base="" size="18" /><div class="files-name"><h3 title=${a.name}>${a.name}</h3><small>${factsOf(a)}</small></div><small class="files-len">${v.duration ? clock(v.duration) : ''}</small>${me.write ? html`<${Stat} a=${a} set=${(s) => setStatus([x], s)} />` : html`<${Status} s=${a.status} />`}${more(x)}</li>`; })}</ul>`;
+      <${Picture} v=${v} base="" size="18" /><div class="files-name"><h3 title=${a.name} translate="no">${a.name}</h3><small>${factsOf(a)}</small></div><small class="files-len">${v.duration ? clock(v.duration) : ''}</small>${me.write ? html`<${Stat} a=${a} set=${(s) => setStatus([x], s)} />` : html`<${Status} s=${a.status} />`}${more(x)}</li>`; })}</ul>`;
   const stages = [...(used.none ? ['none'] : []), ...RANK.filter((k) => k !== 'none' && (STAGES[k] || used[k]))];
   const board = html`<div class="board">${stages.map((k) => { const mine = assets.filter((a) => a.status === k); return html`<div class="lane s-${k}" key=${k} ...${me.write && taking((list) => setStatus(list, k))}><header><${Status} s=${k} /><small>${mine.length}</small></header>${mine.map(fileCard)}${!mine.length && html`<p>Drag files here</p>`}</div>`; })}</div>`;
   const arriving = !group && uploading(id, folder), empty = !data.folders.length && !data.assets.length && !arriving, none = !empty && !folders.length && !assets.length && !arriving;
-  const steps = [{ name: 'Projects', href: '/' }, ...(folder || group ? [{ name: data.project.name, href: at(), to: null }, ...data.crumbs.slice(0, -1).map((c) => ({ name: c.name, href: at(c.id), to: c.id }))] : [])].map((s) => ({ ...s, go: () => go(s.href) }));
+  const steps = [{ name: 'Projects', href: '/' }, ...(folder || group ? [{ name: data.project.name, own: true, href: at(), to: null }, ...data.crumbs.slice(0, -1).map((c) => ({ name: c.name, own: true, href: at(c.id), to: c.id }))] : [])].map((s) => ({ ...s, go: () => go(s.href) }));
 
   return html`<main class="page library ${over ? 'over' : ''} ${chosen.length ? 'picking' : ''} shape-${view.shape} ${view.fill ? 'fill' : ''} ${view.full ? 'full-names' : ''}" style=${{ '--card': `${SIZES[view.size - 1]}px` }} ...${zone}>
     <header class="lib-bar">${pane && html`<button class="icon-btn pane-btn" aria-label=${pane.open ? 'Hide the folder list' : 'Show the folder list'} title=${pane.open ? 'Hide the folder list' : 'Show the folder list'} aria-pressed=${pane.open} onClick=${pane.toggle}><${Icon} i="tree" /></button>`}<${Crumbs} steps=${steps} here=${here} items=${hereItems} drop=${dropTo} />${data.project.restricted && html`<span class="tag" title="Only you can open this project"><${Icon} i="lock" size="14" />Locked</span>`}<span class="grow"></span>

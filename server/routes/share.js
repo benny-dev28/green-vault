@@ -28,7 +28,7 @@ export function shareRoutes({ db, model, config }) {
     db.run('UPDATE shares SET views = views + 1, last_viewed_at = ? WHERE id = ?', Date.now(), s.id);
     res.json({
       title: s.title, from: model.ownerName(), asset_id: s.asset_id, root: s.folder_id,
-      allow_download: !!s.allow_download, allow_comments: !!s.allow_comments, allow_approve: !!s.allow_approve, watermark: !!s.watermark,
+      allow_download: !!s.allow_download, allow_comments: !!s.allow_comments, allow_approve: !!s.allow_approve, watermark: !!s.watermark, brand: (({ logo, header, accent }) => ({ logo, header, accent }))(JSON.parse(db.kv('brand') || '{}')),
     });
   });
   r.post('/:token/unlock', (req, res) => {

@@ -215,6 +215,29 @@ async function hashPassword(pw) {
   return `${hex(salt)}:${rounds}:${hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, key, 256))}`;
 }
 
+// ---- how client pages look, and what new share links start with
+const LINKS = ['allow_comments', 'allow_approve', 'allow_download', 'watermark', 'password'];
+function brandFields(b) {
+  const o = {}, picture = (v, most) => { if (v && (v.length > most || !/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v))) throw oops("That picture can't be used here."); return v || null; };
+  if ('logo' in b) o.logo = picture(b.logo, 45_000);
+  if ('header' in b) o.header = picture(b.header, 130_000);
+  if ('accent' in b) o.accent = /^#[0-9a-f]{6}$/i.test(b.accent) ? b.accent.toLowerCase() : null;
+  if ('links' in b) o.links = { ...Object.fromEntries(LINKS.map((k) => [k, !!b.links?.[k]])), days: [7, 14, 30, 90].includes(b.links?.days) ? b.links.days : null };
+  return o;
+}
+function usageNow() {
+  const live = all('files', (f) => alive(f, f.folder_id)), gone = [...mem.files.values()].filter((f) => !live.includes(f)), kinds = {}, projects = new Map();
+  for (const f of live) {
+    const k = latest(f).kind, b = size(f); (kinds[k] ??= { files: 0, bytes: 0 }).files++; kinds[k].bytes += b;
+    const p = projects.get(f.project_id) ?? { id: f.project_id, name: mem.projects.get(f.project_id).name, files: 0, bytes: 0 }; p.files++; p.bytes += b; projects.set(p.id, p);
+  }
+  return {
+    kinds, projects: [...projects.values()].sort((a, b) => b.bytes - a.bytes), trash: { files: gone.length, bytes: gone.reduce((n, f) => n + size(f), 0) },
+    biggest: live.map((f) => ({ id: f.id, name: f.name, bytes: size(f), project: mem.projects.get(f.project_id).name })).sort((a, b) => b.bytes - a.bytes).slice(0, 6),
+    counts: { projects: all('projects', (p) => !p.deleted_at).length, folders: all('folders', (f) => alive(f, f.parent_id)).length, files: live.length, seconds: live.reduce((n, f) => n + (latest(f).duration || 0), 0), comments: mem.comments.size, links: mem.shares.size, views: [...mem.visits.values()].reduce((n, v) => n + (v.views || 0), 0), approved: live.filter((f) => status(f) === 'approved').length },
+  };
+}
+
 // ---- the same addresses the server answers
 const TYPES = { project: 'projects', folder: 'folders', asset: 'files' };
 const routes = [
@@ -222,6 +245,9 @@ const routes = [
   ['GET /activity', async () => { const list = events(), name = await people(list.map((e) => e.by)); return { events: list.map((e) => ({ ...e, actor: e.author || name(e.by) })) }; }],
   ['POST /activity/seen', async () => { if (uid && events().some((e) => e.unseen)) await save('mine', { id: 'seen', at: Date.now() }); }],
   ['PATCH /settings', async (_, b) => { await account.setName(title(b.name, 'Your name')); tell(); }],
+  ['GET /brand', () => { const { id: _, ...b } = mem.mine.get('brand') ?? {}; return b; }],
+  ['PATCH /brand', async (_, b) => { editor(); if (!uid) throw oops('Sign in to change this.'); await save('mine', { ...mem.mine.get('brand'), ...brandFields(b), id: 'brand' }); }],
+  ['GET /usage', usageNow],
   ['GET /recent', () => ({ assets: all('files', (f) => alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at).slice(0, 10).map(withProject) })],
   ['GET /search', async (_, __, q) => {
     const want = (q.get('q') || '').trim().toLowerCase(), has = (s) => s.toLowerCase().includes(want);
