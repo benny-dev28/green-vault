@@ -1,12 +1,11 @@
-import { html, api, useState, useEffect, useRef, useLoad, APP, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, AssetCard, FolderCard, Tile, Art, scenes, coverOf, setPref, Status, STATUS, bytes, ago, plural, fail, toast, go, hosted, fileUrl, download, LIMIT_NOTE, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
-import { addFiles, addTree, readDrop, uploadDone, UploadTray, Arriving, uploading, busyUploading } from './upload.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Confirm, Tile, Art, scenes, coverOf, setPref, Status, statusItems, bytes, ago, plural, fail, toast, go, hosted, download, Logo, Wordmark, prefs, account, shares, google } from './ui.js';
+import { addFiles, addTree, uploadDone, UploadTray, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { ProjectSettings, pictureOf } from './project.js';
+import { Library } from './library.js';
+import { post, patch, del, trash, useDrop } from './actions.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
 
-// Every change is announced, so the sidebar and open page refresh themselves.
-const send = (method) => async (p, body) => { const r = await api(p, { method, body }); dispatchEvent(new Event('data')); return r; };
-const post = send('POST'), patch = send('PATCH'), del = send('DELETE');
 uploadDone.add(() => dispatchEvent(new Event('data')));
 
 export function Login({ onDone }) {
@@ -45,7 +44,9 @@ export function Owner({ path, me, reloadMe }) {
     e.target.value = ''; upload(list);
   };
   const pick = (deep) => (deep ? tree : files).current.click();
-  const ctx = { setDialog, close, reloadMe, me, newProject, upload, pick, search };
+  const openSettings = (project) => setDialog(html`<${ProjectSettings} id=${project} onClose=${close} />`);
+  const openShare = (project, target) => setDialog(html`<${ShareDialog} project=${project} settings=${() => openSettings(project.id)} target=${target} onClose=${close} />`);
+  const ctx = { openSettings, openShare, setDialog, close, reloadMe, me, newProject, upload, pick, search };
   let page;
   if (!kind) page = html`<${Home} ...${ctx} />`;
   else if (kind === 'p' && id) page = html`<${Library} key=${id} id=${id} folder=${folder || null} ...${ctx} />`;
@@ -55,22 +56,10 @@ export function Owner({ path, me, reloadMe }) {
   else if (kind === 'links' && shares) page = html`<${Links} ...${ctx} />`;
   else if (kind === 'trash' && me.edit) page = html`<${Trash} ...${ctx} />`;
   else page = html`<div class="state"><p>That page doesn't exist.</p><${Link} href="/" class="btn">Go home<//></div>`;
-  return html`<div class="shell ${kind === 'a' ? 'viewing' : ''} ${prefs().rail ? 'rail' : ''} ${prefs().small ? 'compact' : ''}">
+  return html`<div class="shell ${kind === 'a' ? 'viewing' : ''} ${prefs().rail ? 'rail' : ''}">
     <${Sidebar} ...${{ path, me, newProject, search, pick }} /><div class="content"><div class="view" key=${path.join('/') || 'home'}>${page}</div></div>
     <input ref=${files} class="pick" type="file" multiple hidden onChange=${(e) => chosen(e)} /><input ref=${tree} type="file" webkitdirectory hidden onChange=${(e) => chosen(e, true)} />
     <${UploadTray} />${dialog}</div>`;
-}
-
-// Lets a page accept files dragged in from the computer.
-function useDrop(on, take) {
-  const [over, setOver] = useState(false), depth = useRef(0);
-  const isFiles = (e) => [...e.dataTransfer.types].includes('Files');
-  return [over, !on ? {} : {
-    onDragEnter: (e) => { if (isFiles(e)) { e.preventDefault(); depth.current++; setOver(true); } },
-    onDragLeave: (e) => { if (isFiles(e) && --depth.current <= 0) { depth.current = 0; setOver(false); } },
-    onDragOver: (e) => { if (isFiles(e)) e.preventDefault(); },
-    onDrop: async (e) => { if (!isFiles(e)) return; e.preventDefault(); depth.current = 0; setOver(false); try { take(await readDrop(e.dataTransfer)); } catch (x) { fail(x); } },
-  }];
 }
 
 const SORTS = { updated: 'Last updated', name: 'Name', newest: 'Newest' };
@@ -78,7 +67,7 @@ const ORDER = { updated: (a, b) => b.updated_at - a.updated_at, name: (a, b) => 
 
 const SHOW = { active: 'Active', inactive: 'Inactive', all: 'All projects' };
 
-function Home({ setDialog, close, me, newProject, upload, search }) {
+function Home({ openSettings, setDialog, close, me, newProject, upload, search }) {
   const { data, error, refresh } = useLoad(() => api('/projects'), []);
   const [over, zone] = useDrop(me.edit, upload);
   if (!data) return html`<${Loading} error=${error} />`;
@@ -92,7 +81,7 @@ function Home({ setDialog, close, me, newProject, upload, search }) {
     { icon: 'pin', label: p.pinned ? 'Unpin' : 'Pin to top', run: () => change(p, { pinned: !p.pinned }) },
     { icon: 'copy', label: 'Duplicate', run: () => post(`/projects/${p.id}/copy`).then((made) => toast(`“${made.name}” made, with the same folders and no files`), fail) },
     { icon: 'archive', label: p.inactive ? 'Mark active' : 'Mark inactive', run: () => activate(p) },
-    { icon: 'gear', label: 'Project settings', run: () => setDialog(html`<${ProjectSettings} id=${p.id} onClose=${close} />`) },
+    { icon: 'gear', label: 'Project settings', run: () => openSettings(p.id) },
     { icon: 'trash', label: 'Move to trash', danger: true, line: true, run: () => trash('project', p, refresh) }]} />`;
   const chips = (p) => [p.pinned && ['pin', 'Pinned to the top'], p.restricted && ['lock', 'Locked. Only you can open it'], p.muted && ['mute', 'Notifications are off'], p.inactive && ['archive', 'Inactive']].filter(Boolean);
   return html`<main class="page home" ...${zone}>
@@ -106,62 +95,6 @@ function Home({ setDialog, close, me, newProject, upload, search }) {
       ${!projects.length ? html`<div class="blank"><h2>${show === 'active' ? 'No active projects' : 'No inactive projects'}</h2><p>${show === 'active' ? 'Your finished ones are under Inactive.' : ''}</p></div>` : list ? html`<ul class="lines projects">${projects.map((p) => html`<li key=${p.id}><${Link} href="/p/${p.id}" class="card-link" aria-label=${p.name} /><span class="mini-art">${pictureOf(p) ? html`<img class="cover-pic" src=${pictureOf(p)} alt="" />` : html`<${Art} still look=${looks.get(p.id)} />`}</span><b>${chips(p).map(([i, t]) => html`<span title=${t}><${Icon} i=${i} size="14" /></span>`)}${p.name}</b><small>${plural(p.files, 'file')}</small><small>${bytes(p.bytes)}</small><small>${ago(p.updated_at)}</small>${menu(p)}</li>`)}</ul>`
       : html`<div class="grid tiles projects">${projects.map((p) => html`<${Tile} key=${p.id} id=${p.id} look=${looks.get(p.id)} picture=${pictureOf(p)} name=${p.name} sub=${p.files ? `${plural(p.files, 'file')} · ${bytes(p.bytes)}` : 'Empty'} cls=${p.inactive ? 'faded' : ''} foot=${`Updated ${ago(p.updated_at)}`} href="/p/${p.id}" chips=${chips(p)} menu=${menu(p)} />`)}</div>`}</section>`}
     ${over && html`<div class="overlay">Drop to upload</div>`}</main>`;
-}
-
-const trash = async (type, x, refresh, after) => {
-  try {
-    await api(`/trash/${type}/${x.id}`, { method: 'POST' }); // leave the page before anything reloads it
-    after?.(); refresh?.(); dispatchEvent(new Event('data'));
-    toast(`“${x.name}” moved to trash`, { label: 'Undo', run: () => post(`/trash/${type}/${x.id}/restore`).then(() => { refresh?.(); if (after) go(`/a/${x.id}`); }, fail) });
-  } catch (e) { fail(e); }
-};
-
-function Library({ id, folder, setDialog, close, me, upload, pick }) {
-  const { data, error, refresh } = useLoad(() => api(`/projects/${id}/contents${folder ? `?folder=${folder}` : ''}`), [id, folder]);
-  const [over, zone] = useDrop(me.edit, upload), latest = useRef();
-  latest.current = refresh;
-  const [, look] = useState(0);
-  useEffect(() => { const f = () => look((n) => n + 1); addEventListener('uploads', f); return () => removeEventListener('uploads', f); }, []);
-  const pending = data?.assets.some((a) => ['queued', 'running'].includes(a.version.proc));
-  useEffect(() => { if (pending) { const t = setInterval(() => latest.current(), 4000); return () => clearInterval(t); } }, [pending]);
-  if (!data) return html`<${Loading} error=${error} />`;
-  const at = (f) => (f ? `/p/${id}/f/${f}` : `/p/${id}`);
-  const move = (item, to) => patch(`/${item.type === 'asset' ? 'assets' : 'folders'}/${item.id}`, { [item.type === 'asset' ? 'folder_id' : 'parent_id']: to }).then(refresh, fail);
-  const dragItem = (type, x) => me.edit && ({ draggable: true, onDragStart: (e) => e.dataTransfer.setData('text/x-item', JSON.stringify({ type, id: x.id })) });
-  const dropOn = (f) => ({
-    onDragOver: (e) => { if ([...e.dataTransfer.types].includes('text/x-item')) { e.preventDefault(); e.currentTarget.classList.add('target'); } }, onDragLeave: (e) => e.currentTarget.classList.remove('target'),
-    onDrop: (e) => { const d = e.dataTransfer.getData('text/x-item'); if (!d) return; e.preventDefault(); e.currentTarget.classList.remove('target'); const it = JSON.parse(d); if (it.id !== f.id) move(it, f.id); },
-  });
-  const rename = (type, x) => setDialog(html`<${NameDialog} title="Rename" label="Name" value=${x.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/${type}/${x.id}`, { name }).then(refresh)} />`);
-  const settings = () => setDialog(html`<${ProjectSettings} id=${id} onClose=${close} />`);
-  const share = (target) => setDialog(html`<${ShareDialog} project=${data.project} settings=${settings} target=${target} onClose=${close} />`);
-  const items = (type, x) => [
-    shares && { icon: 'link', label: 'Share for review', run: () => share({ [`${type}_id`]: x.id }) },
-    { icon: 'pen', label: 'Rename', run: () => rename(type === 'asset' ? 'assets' : 'folders', x) },
-    { icon: 'move', label: 'Move', run: () => setDialog(html`<${MoveDialog} projectId=${id} root=${data.project.name} item=${{ type, ...x }} onMove=${(to) => move({ type, id: x.id }, to)} onClose=${close} />`) },
-    type === 'asset' && { icon: 'down', label: 'Download', run: () => download('', x.version).catch(fail) },
-    { icon: 'trash', label: 'Move to trash', danger: true, line: true, run: () => trash(type, x, refresh) }];
-  const empty = !data.folders.length && !data.assets.length && !uploading(id, folder);
-  return html`<main class="page library ${over ? 'over' : ''}" ...${zone}>
-    <nav class="crumbs" aria-label="Location"><${Link} href="/">Home<//>${folder && html`<${Link} href=${at()}>${data.project.name}<//>`}${data.crumbs.slice(0, -1).map((c) => html`<${Link} href=${at(c.id)}>${c.name}<//>`)}</nav>
-    <div class="page-head"><h1>${data.crumbs.at(-1)?.name ?? data.project.name}</h1><span class="grow"></span>
-      ${me.edit && html`<button class="btn" onClick=${() => setDialog(html`<${NameDialog} title="New folder" label="Folder name" action="Create folder" onClose=${close} onSave=${(name) => post('/folders', { project_id: id, parent_id: folder, name }).then(refresh)} />`)}><${Icon} i="folder" size="18" />New folder</button>
-      ${folder ? shares && html`<button class="btn" onClick=${() => share({ folder_id: folder })}><${Icon} i="link" size="18" />Share folder</button>` : html`<button class="btn" onClick=${settings}><${Icon} i="gear" size="18" />Settings</button>`}`}</div>
-    ${!folder && data.project.restricted && html`<p class="about"><span class="tag"><${Icon} i="lock" size="14" />Locked</span>Only you can open this project.</p>`}
-    ${empty && !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2></div>` : empty ? html`<div class="blank drop"><h2>Drop files or folders here</h2><p>${LIMIT_NOTE}</p><button class="btn primary" onClick=${() => pick(false)}>Choose files</button></div>` : ''}
-    ${data.folders.length > 0 && html`<div class="grid tiles folders">${data.folders.map((f) => html`<${FolderCard} key=${f.id} f=${f} look=${scenes(data.folders).get(f.id)} href=${at(f.id)} drop=${{ ...dragItem('folder', f), ...dropOn(f) }} menu=${me.edit && html`<${Menu} label=${`Options for ${f.name}`} items=${items('folder', f)} />`} />`)}</div>`}
-    ${(data.assets.length > 0 || uploading(id, folder)) && html`<div class="grid"><${Arriving} project=${id} folder=${folder} />${data.assets.map((a) => html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" drag=${dragItem('asset', a)} menu=${me.edit && html`<${Menu} label=${`Options for ${a.name}`} items=${items('asset', a)} />`} />`)}</div>`}
-    ${over && html`<div class="overlay">Drop to upload to ${data.crumbs.at(-1)?.name ?? data.project.name}</div>`}</main>`;
-}
-
-function MoveDialog({ projectId, root, item, onMove, onClose }) {
-  const { data, error } = useLoad(() => api(`/projects/${projectId}/tree`), []);
-  if (!data) return html`<${Dialog} title="Move" onClose=${onClose}><${Loading} error=${error} /><//>`;
-  const here = item.type === 'asset' ? item.folder_id : item.parent_id;
-  const rows = [{ id: null, name: root, d: 0 }];
-  const walk = (parent, d) => data.folders.filter((f) => f.parent_id === parent && f.id !== item.id).forEach((f) => { rows.push({ ...f, d }); walk(f.id, d + 1); });
-  walk(null, 1);
-  return html`<${Dialog} title=${`Move “${item.name}”`} onClose=${onClose}><div class="tree">${rows.map((r) => html`<button disabled=${r.id === here} style=${{ paddingLeft: `${12 + r.d * 20}px` }} onClick=${() => { onMove(r.id); onClose(); }}><${Icon} i="folder" size="18" />${r.name}${r.id === here && html`<small>Current</small>`}</button>`)}</div><//>`;
 }
 
 const copy = async (url) => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { toast('Copying was blocked. Select the link and copy it.'); } };
@@ -216,14 +149,15 @@ function Trash({ setDialog, close, reloadMe }) {
       <button class="btn small danger" onClick=${() => setDialog(html`<${Confirm} title="Delete forever?" action="Delete forever" onClose=${close} onYes=${() => del(`/trash/${x.type}/${x.id}`).then(() => { refresh(); reloadMe(); })}>“${x.name}”${x.type === 'asset' ? ', all its versions and comments' : ' and everything inside it'} will be gone. This can't be undone.<//>`)}>Delete forever</button></li>`)}</ul>`}</main>`;
 }
 
-function Asset({ id, setDialog, close, me }) {
+function Asset({ id, setDialog, close, me, openShare }) {
   const [back, setBack] = useState({ href: '/', label: 'projects' }), pick = useRef(), target = useRef();
   const owner = ({ a, v, refresh }) => {
     target.current = a;
     const f = a.crumbs.at(-1), href = f ? `/p/${a.project.id}/f/${f.id}` : `/p/${a.project.id}`;
-    if (back.href !== href) queueMicrotask(() => setBack({ href, label: f?.name ?? a.project.name }));
-    return html`<${Menu} label="Status" cls="btn small" items=${Object.entries(STATUS).map(([k, label]) => ({ label, on: a.status === k, run: () => patch(`/assets/${a.id}`, { status: k }).then(refresh, fail) }))}><${Status} s=${a.status} /><//>
-      ${shares && html`<button class="btn small primary" onClick=${() => setDialog(html`<${ShareDialog} project=${a.project} settings=${() => setDialog(html`<${ProjectSettings} id=${a.project.id} onClose=${close} />`)} target=${{ asset_id: a.id }} onClose=${close} />`)}><${Icon} i="link" size="17" />Share</button>`}
+    const trail = [{ href: '/', name: 'Projects' }, { href: `/p/${a.project.id}`, name: a.project.name }, ...a.crumbs.map((c) => ({ href: `/p/${a.project.id}/f/${c.id}`, name: c.name }))];
+    if (back.href !== href || back.trail?.length !== trail.length) queueMicrotask(() => setBack({ href, label: f?.name ?? a.project.name, trail }));
+    return html`<${Menu} label="Status" cls="btn small" items=${statusItems(a.status, (k) => patch(`/assets/${a.id}`, { status: k }).then(refresh, fail))}><${Status} s=${a.status} /><//>
+      ${shares && html`<button class="btn small primary" onClick=${() => openShare(a.project, { asset_id: a.id })}><${Icon} i="link" size="17" />Share</button>`}
       <${Menu} label="More" items=${[{ icon: 'up', label: 'Upload new version', run: () => pick.current.click() },
         { icon: 'pen', label: 'Rename', run: () => setDialog(html`<${NameDialog} title="Rename" label="Name" value=${a.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/assets/${a.id}`, { name }).then(refresh)} />`) },
         { icon: 'file', label: 'File details', run: () => setDialog(html`<${Dialog} title="File details" onClose=${close}><dl>${[['Original name', v.filename], ['Size', bytes(v.size)], v.width && ['Picture', `${v.width} × ${v.height}`], v.fps && ['Frame rate', `${v.fps} fps`], ['Uploaded', new Date(v.created_at).toLocaleString()], v.source_size && ['Saved as', `A smaller review copy. The original was ${bytes(v.source_size)} and stays on your computer.`], !hosted && v.kind === 'video' && ['Browser copy', v.proxy ? '1080p, made automatically' : 'Not needed or not ready']].filter(Boolean).map(([k, x]) => html`<dt>${k}</dt><dd>${x}</dd>`)}</dl><//>`) },

@@ -217,9 +217,9 @@ export async function askReview(url, method, body) {
   // A video keeps the address it started with for two hours, so it isn't reloaded while someone watches.
   const until = Date.now() + 2 * 3600_000, add = (id, u) => { if (id && u && !(links.get(id)?.until > Date.now())) links.set(id, { url: SUPABASE_URL + u, until }); };
   const seen = (v) => { add(v.blob ?? v.id, v.url); add(v.thumb, v.thumb_url); add(v.clip, v.clip_url); };
-  for (const a of [...(b.assets || []), ...(b.version ? [b] : [])]) seen(a.version);
+  for (const a of [...(b.assets || []), ...(b.folders || []).flatMap((f) => f.peek || []).filter((x) => x.version), ...(b.version ? [b] : [])]) seen(a.version);
   for (const [p, x] of Object.entries(b.ahead || {})) {
-    for (const a of [...(x.assets || []), ...(x.version ? [x] : [])]) seen(a.version);
+    for (const a of [...(x.assets || []), ...(x.folders || []).flatMap((f) => f.peek || []).filter((y) => y.version), ...(x.version ? [x] : [])]) seen(a.version);
     ahead.set(`/s/${token}${p}`, x); setTimeout(() => ahead.delete(`/s/${token}${p}`), 8000);
   }
   if (rest.startsWith('/download/')) b.url = SUPABASE_URL + b.url;
