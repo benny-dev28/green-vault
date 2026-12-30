@@ -1,12 +1,25 @@
 // The sidebar and the places it leads to: search, notifications, settings and upload.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Status, Tip, bytes, ago, clock, plural, fail, toast, go, hosted, fileUrl, Logo, Wordmark, prefs, setPref, account, claudeTags, shares } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, Status, Tip, bytes, ago, clock, plural, fail, toast, go, hosted, fileUrl, Logo, Wordmark, prefs, setPref, setTheme, setLang, lang, LANGS, claudeTags, shares } from './ui.js';
 import { addTree } from './upload.js';
 
 const TINTS = ['#2fc87a', '#5aa9f8', '#f2a65a', '#c792ea', '#f2788f', '#4fc7c7', '#d9c24f'];
 const tint = (s) => TINTS[[...s].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7) % TINTS.length];
 export const Badge = ({ name, id, round }) => html`<span class="badge ${round ? 'round' : ''}" style=${{ '--tint': tint(id || name) }} aria-hidden="true">${([...name.trim()][0] || '?').toUpperCase()}</span>`;
 
-export function Sidebar({ path, me, newProject, search, pick }) {
+// Opens from your picture at the bottom: where settings, language and theme are.
+export const themes = () => [['dark', 'Dark', 'moon'], ['light', 'Light', 'sun']].map(([k, label, icon]) => ({ icon, label, on: (prefs().theme === 'light' ? 'light' : 'dark') === k, run: () => setTheme(k) }));
+export const languages = () => LANGS.map(([k, name]) => ({ label: name, own: true, on: k === lang(), run: () => setLang(k) }));
+// The same two choices for clients, who have no settings.
+export const Looks = () => html`<${Menu} label="Language and theme" icon="globe" items=${[{ icon: 'globe', label: 'Language', note: LANGS.find(([k]) => k === lang())[1], into: languages() }, { icon: 'theme', label: 'Theme', note: prefs().theme === 'light' ? 'Light' : 'Dark', into: themes() }]} />`;
+function AccountMenu({ me, signOut }) {
+  const name = me.name || 'You', now = LANGS.find(([k]) => k === lang())[1];
+  const head = html`<span class="me-head"><${Badge} name=${name} id="me" round /><span><b translate="no">${name}</b><small translate="no">${me.email || ''}</small></span></span>`;
+  return html`<div class="me-menu"><${Menu} label="Your account" cls="side-item me" head=${head} items=${[
+    { icon: 'gear', label: 'Settings', run: () => go('/settings/branding') }, { icon: 'globe', label: 'Language', note: now, into: languages() }, { icon: 'theme', label: 'Theme', note: prefs().theme === 'light' ? 'Light' : 'Dark', into: themes() },
+    signOut && { icon: 'out', label: 'Log out', danger: true, line: true, run: signOut }]}><${Badge} name=${name} id="me" /><span translate="no">${name}</span><${Icon} i="fold" size="15" /><${Tip}><i translate="no">${name}</i><//><//></div>`;
+}
+
+export function Sidebar({ path, me, newProject, search, pick, signOut }) {
   const [kind, id] = path;
   const { data } = useLoad(() => api('/projects'), []);
   const item = (href, icon, label, on, extra) => html`<${Link} href=${href} class="side-item" aria-label=${label} aria-current=${on ? 'page' : undefined}><${Icon} i=${icon} /><span>${label}</span>${extra}<${Tip}>${label}<//><//>`;
@@ -23,11 +36,11 @@ export function Sidebar({ path, me, newProject, search, pick }) {
       ${item('/settings', 'gear', 'Settings', kind === 'settings')}
     </nav>
     <div class="side-projects"><header><h2>Projects</h2>${me.edit && html`<button class="icon-btn" aria-label="New project" onClick=${newProject}><${Icon} i="plus" size="18" /></button>`}</header>
-      <nav>${data?.projects.filter((p) => !p.inactive).map((p) => html`<${Link} key=${p.id} href="/p/${p.id}" class="side-item" title=${p.name} aria-current=${kind === 'p' && id === p.id ? 'page' : undefined}><${Badge} name=${p.name} id=${p.id} /><span>${p.name}</span><//>`)}
+      <nav>${data?.projects.filter((p) => !p.inactive).map((p) => html`<${Link} key=${p.id} href="/p/${p.id}" class="side-item" title=${p.name} translate="no" aria-current=${kind === 'p' && id === p.id ? 'page' : undefined}><${Badge} name=${p.name} id=${p.id} /><span translate="no">${p.name}</span><//>`)}
         ${data && !data.projects.length && html`<p class="muted">No projects yet</p>`}</nav></div>
     <div class="side-foot">
       ${me.edit && item('/trash', 'trash', 'Trash', kind === 'trash')}
-      <${Link} href="/settings" class="side-item me" aria-label=${`${me.name || 'You'}, settings`}><${Badge} name=${me.name || 'You'} id="me" /><span>${me.name || 'You'}</span><${Tip}>${me.name || 'You'}<//><//>
+      <${AccountMenu} me=${me} signOut=${signOut} />
       ${me.edit && html`<${Link} href="/settings" class="meter" title="Storage">${me.max ? html`<i><b style=${{ width: `${full}%` }}></b></i>` : ''}<small>${bytes(me.used)} ${me.max ? `of ${bytes(me.max)} used` : 'stored'}</small><//>`}
       ${claudeTags && html`<div class="side-people"><claude-people></claude-people><claude-share hidden><button class="btn small"><${Icon} i="link" size="17" /><span>Share vault</span></button></claude-share></div>`}
     </div></aside>`;
@@ -89,49 +102,11 @@ export function Notifications({ reloadMe }) {
       <${Choice} label="Show" value=${show} onPick=${setShow} options=${[['all', 'All'], ['comments', 'Comments'], ['decisions', 'Approvals']]} />
       ${!list.length && html`<p class="muted gap">Nothing of this kind yet.</p>`}
       ${groups.map(([title, l]) => html`<section class="news" key=${title}><h2>${title}</h2>${l.map((e) => html`<${Link} key=${keyOf(e)} href="/a/${e.asset_id}" class=${fresh.current.has(keyOf(e)) ? 'new' : ''}><${Badge} name=${e.actor} round />
-        <span class="what"><span><b>${e.actor}</b> ${verb[e.type]} <b>${e.asset}</b></span>${e.detail && html`<q>${e.detail}</q>`}<small>${e.project}, ${ago(e.created_at)}</small></span><${Mini} v=${e.version} /><//>`)}</section>`)}`}</main>`;
+        <span class="what"><span><b translate="no">${e.actor}</b> ${verb[e.type]} <b translate="no">${e.asset}</b></span>${e.detail && html`<q translate="no">${e.detail}</q>`}<small>${ago(e.created_at)} · ${e.project}</small></span><${Mini} v=${e.version} /><//>`)}</section>`)}`}</main>`;
 }
 
-const Choice = ({ label, value, options, onPick }) => html`<div class="choice" role="group" aria-label=${label}>${options.map(([k, text]) => html`<button aria-pressed=${value === k} onClick=${() => onPick(k)}>${text}</button>`)}</div>`;
-const Switch = ({ k, label, note }) => html`<label class="set"><span><b>${label}</b>${note && html`<small>${note}</small>`}</span><input type="checkbox" role="switch" class="switch" id=${`set-${k}`} checked=${!!prefs()[k]} onChange=${(e) => setPref(k, e.target.checked)} /></label>`;
-
-// ---- settings
-export function Settings({ me, reloadMe, signOut }) {
-  const [name, setName] = useState(me.name || ''), full = me.max ? Math.min(100, (me.used / me.max) * 100) : 0;
-  const saveName = async (e) => { e.preventDefault(); try { await api('/settings', { method: 'PATCH', body: { name } }); reloadMe(); toast('Name saved'); } catch (x) { fail(x); } };
-  const keys = [['Search', ['/']], ['Play or pause', ['Space']], ['One frame back or forward', ['←', '→']], ['One second back or forward', ['Shift', '← →']], ['Back 5 seconds, pause, play faster', ['J', 'K', 'L']], ['Mute', ['M']], ['Full screen', ['F']], ['Write a comment', ['C']], ['Send a comment', ['Ctrl or ⌘', 'Enter']]];
-  return html`<main class="page slim"><div class="page-head"><h1>Settings</h1></div>
-    <section class="panel"><h2>You</h2>${claudeTags ? html`<div class="set"><span class="who-am"><${Badge} name=${me.name || 'You'} round /><span><b>${me.name || 'You'}</b><small>${me.edit ? 'You manage this vault' : me.write ? 'You can comment and approve' : 'You can view this vault'}</small></span></span></div>`
-      : html`<form class="set" onSubmit=${saveName}><label class="field" for="my-name">${account ? 'Your name' : 'Name clients see'}<input id="my-name" value=${name} maxlength="60" onInput=${(e) => setName(e.target.value)} /></label><button class="btn" disabled=${!name.trim() || name.trim() === me.name}>Save</button></form>`}</section>
-    ${me.edit && html`<section class="panel"><h2>Storage</h2><div class="set"><span><b>${bytes(me.used)}${me.max ? ` of ${bytes(me.max)}` : ''} used</b><small>${plural(me.files, 'file')}, including anything in the trash</small></span><${Link} href="/trash" class="btn">Open trash<//></div>${me.max && html`<div class="meter big"><i><b style=${{ width: `${full}%` }}></b></i></div>`}</section>`}
-    <section class="panel"><h2>Display</h2><${Switch} k="rail" label="Narrow sidebar" note="Show icons only" /><${Switch} k="loop" label="Repeat videos" note="Start again when a video ends" />${account && html`<${Switch} k="keep" label="Keep full quality" note="Very large videos upload slower and may pause on phones" />`}<${Switch} k="resolved" label="Show resolved comments" note="Keep finished comments in the list" />
-      <small class="foot">These are remembered in this browser.</small></section>
-    ${claudeTags && html`<section class="panel"><h2>People</h2><div class="set"><span><b>Share this vault</b><small>Everyone you add can see every project in it</small></span><claude-share hidden><button class="btn">Share vault</button></claude-share></div></section>`}
-    ${account && html`<${Mail} email=${me.email} /><${Phone} /><section class="panel"><h2>Clients</h2><div class="set"><span><b>Share links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div></section><${MyAccount} me=${me} signOut=${signOut} />`}
-    ${!hosted && html`<section class="panel"><h2>Account</h2><div class="set"><span><b>Share links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div><div class="set"><span><b>Sign out</b><small>You'll need your password to come back</small></span><button class="btn" onClick=${signOut}>Sign out</button></div></section>`}
-    <section class="panel keys"><h2>Keyboard shortcuts</h2>${keys.map(([what, k]) => html`<div class="set"><span>${what}</span><span>${k.map((x) => html`<kbd>${x}</kbd>`)}</span></div>`)}</section></main>`;
-}
-
-// Email alerts for client feedback, and for clients when they get a reply.
-function Mail({ email }) {
-  const [on, setOn] = useState(true), [ready, setReady] = useState(null), [busy, setBusy] = useState(false);
-  useEffect(() => { account.mailOn().then(setOn); account.mail('status').then((r) => setReady(r.ready), () => setReady(false)); }, []);
-  const flip = async (e) => { const v = e.target.checked; setOn(v); try { await account.setMail(v); } catch (x) { setOn(!v); fail(x); } };
-  const test = async () => { setBusy(true); try { await account.mail('test'); toast(`Test email sent to ${email}`); } catch (x) { fail(x); } setBusy(false); };
-  return html`<section class="panel"><h2>Email alerts</h2><label class="set"><span><b>Email me about client feedback</b><small>${ready === false ? 'Waiting for a mailbox to send from' : `Sent to ${email}`}</small></span><input type="checkbox" role="switch" class="switch" checked=${on} disabled=${ready === false} onChange=${flip} /></label>
-    <div class="set"><span><b>Clients hear back too</b><small>If they leave an email, they're told when you reply</small></span>${ready && html`<button class="btn" disabled=${busy} onClick=${test}>${busy ? 'Sending…' : 'Send a test'}</button>`}</div></section>`;
-}
-function Phone() {
-  const { done, ask, apple } = account.install;
-  return html`<section class="panel"><h2>On your phone and computer</h2><div class="set"><span><b>${done ? 'Green Vault is installed here' : 'Install Green Vault as an app'}</b><small>${done ? 'You are using the app right now' : ask ? 'Adds an icon and opens in its own window'
-    : apple ? 'In Safari, tap Share, then Add to Home Screen' : "In your browser's menu, choose Install app or Add to Home screen"}</small></span>${!done && ask && html`<button class="btn primary" onClick=${ask}>Install</button>`}</div></section>`;
-}
-function MyAccount({ me, signOut }) {
-  const [pw, setPw] = useState(''), [busy, setBusy] = useState(false);
-  const save = async (e) => { e.preventDefault(); setBusy(true); try { if (pw.length < 10) throw new Error('Use at least 10 characters for your password.'); await account.setPassword(pw); setPw(''); toast('Password changed'); } catch (x) { fail(x); } setBusy(false); };
-  return html`<section class="panel"><h2>Account</h2><div class="set"><span><b>${me.email}</b><small>The email you log in with</small></span><button class="btn" onClick=${signOut}>Log out</button></div>
-    <form class="set" onSubmit=${save}><label class="field" for="new-password">New password<input id="new-password" type="password" autocomplete="new-password" maxlength="72" value=${pw} onInput=${(e) => setPw(e.target.value)} /></label><button class="btn" disabled=${!pw || busy}>Change password</button></form></section>`;
-}
+export const Choice = ({ label, value, options, onPick }) => html`<div class="choice" role="group" aria-label=${label}>${options.map(([k, text]) => html`<button aria-pressed=${value === k} onClick=${() => onPick(k)}>${text}</button>`)}</div>`;
+export const Switch = ({ k, label, note }) => html`<label class="set"><span><b>${label}</b>${note && html`<small>${note}</small>`}</span><input type="checkbox" role="switch" class="switch" id=${`set-${k}`} checked=${!!prefs()[k]} onChange=${(e) => setPref(k, e.target.checked)} /></label>`;
 
 // ---- upload from anywhere: files are chosen first, then where they go
 export function WhereTo({ list, onClose }) {

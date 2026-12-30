@@ -20,6 +20,20 @@ async function squarePicture(file) {
   throw new Error('That picture is too detailed. Try another one.');
 }
 
+// Any picture as a small one that fits w by h: filled edge to edge, or whole with its see-through parts kept.
+export async function shrunk(file, w, h, most, whole) {
+  let img;
+  try { img = await createImageBitmap(file); } catch { throw new Error("That picture can't be opened here. Try a JPG or PNG."); }
+  for (const [k, q] of [[1, 0.86], [1, 0.74], [0.8, 0.7], [0.6, 0.65], [0.45, 0.6]]) {
+    const fit = whole ? Math.min(1 / k, w / img.width, h / img.height) * k : Math.max((w * k) / img.width, (h * k) / img.height), cw = Math.round(whole ? img.width * fit : w * k), ch = Math.round(whole ? img.height * fit : h * k);
+    const c = Object.assign(document.createElement('canvas'), { width: Math.max(1, cw), height: Math.max(1, ch) }), x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+    x.drawImage(img, (cw - img.width * fit) / 2, (ch - img.height * fit) / 2, img.width * fit, img.height * fit);
+    const webp = c.toDataURL('image/webp', q), url = webp.startsWith('data:image/webp') ? webp : whole ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', q);
+    if (url.length < most) return url;
+  }
+  throw new Error('That picture is too detailed. Try another one.');
+}
+
 export function ProjectSettings({ id, onClose }) {
   const { data, error } = useLoad(() => api('/projects'), [id]), p = data?.projects.find((x) => x.id === id);
   if (!p) return html`<${Dialog} title="Project settings" onClose=${onClose}><${Loading} error=${error ?? (data && new Error('That project no longer exists.'))} /><//>`;

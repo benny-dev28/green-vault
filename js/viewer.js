@@ -1,6 +1,7 @@
 // The review screen, used by both the owner and clients. `base` is the API prefix.
 import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, Mark, clock, timecode, ago, bytes, fail, toast, go, fileUrl, download, prefs } from './ui.js';
 import { downloadChoices } from './actions.js';
+import { Looks } from './sidebar.js';
 
 const saved = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch { /* private mode */ } return ''; };
 
@@ -59,15 +60,15 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
   return html`<div class="room">
     <header class="room-bar">
       <${Link} href=${back.href} class="icon-btn" aria-label=${`Back to ${back.label}`}><${Icon} i="back" /><//>
-      ${back.trail && html`<nav class="trail in-room" aria-label="Where you are">${back.trail.slice(back.trail.length > 4 ? -3 : 0).map((t) => html`<${Link} key=${t.href} href=${t.href} class="step" title=${t.name}>${t.name}<//><span class="slash">/</span>`)}</nav>`}
-      <h1 title=${a.name}>${a.name}</h1>
+      ${back.trail && html`<nav class="trail in-room" aria-label="Where you are">${back.trail.slice(back.trail.length > 4 ? -3 : 0).map((t) => html`<${Link} key=${t.href} href=${t.href} class="step" title=${t.name} translate=${t.own ? 'no' : undefined}>${t.name}<//><span class="slash">/</span>`)}</nav>`}
+      <h1 title=${a.name} translate="no">${a.name}</h1>
       ${a.versions.length > 1 && html`<${Menu} label="Choose version" cls="btn small" items=${a.versions.map((x) => ({ label: `Version ${x.n}, ${ago(x.created_at)}`, on: x.id === v.id, run: () => setVid(x.id) }))}>Version ${v.n}<//>`}
       <nav class="step" aria-label="Files">
         <button class="icon-btn" aria-label="Previous file" disabled=${!prev} onClick=${() => go(hrefFor(prev))}><${Icon} i="left" size="18" /></button>
         <button class="icon-btn" aria-label="Next file" disabled=${!next} onClick=${() => go(hrefFor(next))}><${Icon} i="right" size="18" /></button></nav>
       <span class="grow"></span>
       ${perms.download && (downloadChoices(v, base) ? html`<${Menu} label="Download" icon="down" cls="icon-btn down-btn" items=${downloadChoices(v, base)} />` : html`<button class="icon-btn" aria-label="Download" title=${`Download, ${bytes(v.size)}`} onClick=${() => download(base, v).catch(fail)}><${Icon} i="down" /></button>`)}
-      ${owner ? owner({ a, v, refresh }) : html`<${Decision} ...${{ a, base, perms, refresh }} />`}
+      ${owner ? owner({ a, v, refresh }) : html`<${Decision} ...${{ a, base, perms, refresh }} /><${Looks} />`}
     </header>
     <div class="stage" ref=${box}>
       <${Screen} ...${{ mark: perms.mark, v, base, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }} />
@@ -180,14 +181,14 @@ function Comments({ comments, v, base, perms, active, pick, timed, reload }) {
   const open = tops.filter((c) => !c.resolved), done = tops.length - open.length;
   const list = show ? tops : open;
   const act = (fn) => async () => { try { await fn(); reload(); } catch (e) { fail(e); } };
-  const line = (c, reply) => html`<div class="who"><b title=${c.email || undefined}>${c.author}</b>${c.internal && !reply && html`<span class="private"><${Icon} i="lock" size="13" />Only you</span>`}<time>${ago(c.created_at)}</time>
+  const line = (c, reply) => html`<div class="who"><b title=${c.email || undefined} translate="no">${c.author}</b>${c.internal && !reply && html`<span class="private"><${Icon} i="lock" size="13" />Only you</span>`}<time>${ago(c.created_at)}</time>
     ${(perms.owner || (c.mine && perms.comments)) && html`<${Menu} label="Comment options" items=${[c.email && { label: `Copy ${c.email}`, run: () => navigator.clipboard.writeText(c.email).then(() => toast('Email copied'), () => toast(c.email)) }, { label: 'Delete comment', danger: true, run: act(() => api(`${perms.owner ? '' : base}/comments/${c.id}`, { method: 'DELETE' })) }]} />`}</div>`;
   return html`<header><h2>Comments</h2>${done > 0 && html`<button class="text" onClick=${() => setShow(!show)}>${show ? 'Hide' : 'Show'} ${done} resolved</button>`}</header>
     <ul class="list">${!list.length && html`<li class="empty">${done ? 'Everything here is resolved.' : perms.comments ? (timed ? 'No comments yet. Pause on a moment and write what you see.' : 'No comments yet.') : 'No comments yet.'}</li>`}
     ${list.map((c) => html`<li key=${c.id} class="comment ${active?.id === c.id ? 'on' : ''} ${c.resolved ? 'done' : ''}">
       ${line(c)}
-      <button class="say" onClick=${() => pick(c)}>${c.t !== null && html`<span class="at">${timecode(c.t, v.fps)}</span>`}${c.drawing && html`<span class="at"><${Icon} i="pen" size="13" /></span>`}${c.body}</button>
-      ${comments.filter((r) => r.parent_id === c.id).map((r) => html`<div class="reply" key=${r.id}>${line(r, true)}<p>${r.body}</p></div>`)}
+      <button class="say" onClick=${() => pick(c)}>${c.t !== null && html`<span class="at">${timecode(c.t, v.fps)}</span>`}${c.drawing && html`<span class="at"><${Icon} i="pen" size="13" /></span>`}<span translate="no">${c.body}</span></button>
+      ${comments.filter((r) => r.parent_id === c.id).map((r) => html`<div class="reply" key=${r.id}>${line(r, true)}<p translate="no">${r.body}</p></div>`)}
       <div class="acts">${perms.comments && html`<button class="text" onClick=${() => setReply(replyTo === c.id ? null : c.id)}>Reply</button>`}
         ${perms.owner && html`<button class="text" onClick=${act(() => api(`/comments/${c.id}`, { method: 'PATCH', body: { resolved: !c.resolved } }))}>${c.resolved ? 'Reopen' : 'Resolve'}</button>`}</div>
       ${replyTo === c.id && html`<${Reply} ...${{ base, v, c, perms, done: () => { setReply(null); reload(); } }} />`}
@@ -224,7 +225,7 @@ function Composer({ v, base, perms, timed, time, media, input, drawing, setDrawi
     setBusy(false);
   };
   return html`<form class="composer" onSubmit=${send}>
-    ${asked && !perms.known ? html`<${Who} ...${{ email, setEmail, name, setName, perms }} />` : perms.viewer ? html`<p class="as" title=${perms.viewer.email}>Commenting as <b>${perms.viewer.name}</b><button type="button" class="text" onClick=${perms.leave}>Not you?</button></p>` : !perms.known && html`<p class="as">Commenting as <b>${name}</b><button type="button" class="text" onClick=${() => setAsked(true)}>Edit</button></p>`}
+    ${asked && !perms.known ? html`<${Who} ...${{ email, setEmail, name, setName, perms }} />` : perms.viewer ? html`<p class="as" title=${perms.viewer.email}>Commenting as <b translate="no">${perms.viewer.name}</b><button type="button" class="text" onClick=${perms.leave}>Not you?</button></p>` : !perms.known && html`<p class="as">Commenting as <b translate="no">${name}</b><button type="button" class="text" onClick=${() => setAsked(true)}>Edit</button></p>`}
     <textarea ref=${input} rows="3" aria-label="Comment" placeholder="Leave a comment" value=${body} onFocus=${() => media.current?.pause()} onInput=${(e) => set(e.target.value)}
       onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e); if (e.key === 'Escape') e.target.blur(); }}></textarea>
     <div>${timed && v.playable && html`<label class="chip"><input type="checkbox" checked=${pin || strokes.length > 0} onChange=${(e) => setPin(e.target.checked)} />${timecode(time, v.fps)}</label>`}
