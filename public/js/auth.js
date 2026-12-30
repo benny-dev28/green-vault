@@ -25,7 +25,7 @@ export function Auth({ onDone, note: why }) {
   const sendCode = async (kind) => { const r = await account.sendCode({ action: kind, name: f.name, email: f.email, password: f.password }); if (r.ready) return true; forWhat(kind); setWait(AGAIN); to('code'); return false; };
   const confirm = async (code) => {
     if (busy) return;
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setNote('');
     try {
       await account.confirm({ email: f.email, code, what });
       if (what === 'forgot') { set((x) => ({ ...x, password: '' })); to('fresh'); setBusy(false); return; }
@@ -60,7 +60,7 @@ export function Auth({ onDone, note: why }) {
         ${mode === 'signup' && field('name', 'Your name', 'text', 'name')}
         ${mode && !['fresh', 'code'].includes(mode) && field('email', 'Email', 'email', 'email')}
         ${['signup', 'login', 'fresh'].includes(mode) && field('password', mode === 'fresh' ? 'New password' : 'Password', 'password', mode === 'login' ? 'current-password' : 'new-password', mode === 'signup' && 'At least 10 characters')}
-        ${mode === 'code' && html`<label class="field" for="auth-code">Code<input id="auth-code" class="code-in" type="text" inputmode="numeric" autocomplete="one-time-code" autofocus required maxlength="12" value=${f.code} onInput=${(e) => { const code = e.target.value.replace(/\D/g, '').slice(0, 10); set({ ...f, code }); if (code.length === 6 && f.code.length < 6) confirm(code); }} /><small>It can take a minute. Check your spam folder too.</small></label>`}
+        ${mode === 'code' && html`<label class="field" for="auth-code">Code<input id="auth-code" class="code-in" type="text" inputmode="numeric" autocomplete="one-time-code" autofocus required maxlength="12" value=${f.code} onInput=${(e) => { const code = e.target.value.replace(/\D/g, '').slice(0, 6); set({ ...f, code }); if (code.length === 6 && f.code.length < 6) confirm(code); }} /><small>It can take a minute. Check your spam folder too.</small></label>`}
         ${err && html`<p class="error" role="alert">${err}</p>`}${note && html`<p class="good" role="status">${note}</p>`}
         ${mode ? html`<button class="btn primary" disabled=${busy || (mode === 'code' && f.code.length < 6)}>${busy ? 'One moment…' : action}</button>` : err && html`<button type="button" class="btn" onClick=${check}>Try again</button>`}
         ${mode === 'code' && html`<div class="code-more"><button type="button" class="text" disabled=${wait > 0 || busy} onClick=${again}>${wait > 0 ? `Send a new code in ${wait} s` : 'Send a new code'}</button><button type="button" class="text" onClick=${() => to(what === 'forgot' ? 'forgot' : 'signup')}>Change email</button></div>`}

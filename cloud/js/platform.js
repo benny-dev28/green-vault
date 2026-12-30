@@ -24,20 +24,19 @@ export const account = {
   recovering,
   holding: recovering, // logged in, but still choosing a password, so the vault stays shut
   async isNew() { const { data, error } = await sb.rpc('vault_is_open'); if (error) throw say(OFFLINE); return data; },
-  // Sends a code by email. The password only goes along when this is the first account of a vault without a mailbox.
-  async sendCode({ action, name, email, password }) {
-    const ask = async (more) => {
-      const r = await fetch(`${SUPABASE_URL}/functions/v1/signup`, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, name, email, ...more }) }).catch(() => { throw say(OFFLINE); });
-      const b = await r.json().catch(() => ({}));
-      if (!r.ok) throw say(b.error || "The code couldn't be sent. Try again in a moment.", r.status);
-      return b;
-    };
-    return ask(action === 'start' && (await account.isNew()) ? { password } : {});
+  async door(body, sorry) {
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/signup`, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw say(OFFLINE); });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw say(b.error || sorry, r.status);
+    return b;
   },
+  // Sends a code by email. The password only goes along when this is the first account of a vault without a mailbox.
+  sendCode: async ({ action, name, email, password }) => account.door({ action, name, email, ...(action === 'start' && (await account.isNew()) && { password }) }, "The code couldn't be sent. Try again in a moment."),
   async confirm({ email, code, what }) {
+    const wrong = "That code isn't right, or it is too old. Check it, or ask for a new one.", { token, type } = await account.door({ action: 'confirm', email, code, what }, wrong);
     account.holding = true; account.done = false;
-    const { error } = await sb.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code, type: what === 'forgot' ? 'recovery' : 'signup' });
-    if (error) throw say(lost(error) ? OFFLINE : error.status === 429 ? 'Too many tries. Wait a few minutes, then try again.' : "That code isn't right, or it is too old. Check it, or ask for a new one.");
+    const { error } = await sb.auth.verifyOtp({ token_hash: token, type });
+    if (error) throw say(lost(error) ? OFFLINE : wrong);
   },
   async logIn({ email, password }) {
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
