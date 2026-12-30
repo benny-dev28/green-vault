@@ -5,8 +5,8 @@ import { SUPABASE_URL, SUPABASE_KEY, GOOGLE_CLIENT_ID } from '../config.js';
 export const claudeTags = false;
 export const limits = { file: 50 * 1024 ** 2, target: 44e6, art: 130_000, any: true, quick: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
 export const signedOut = 'Please log in.';
-const QUOTA = 1e9, DAY = 2 * 86_400;
-let used = 0;
+const DAY = 2 * 86_400;
+let room = { used: 0, max: 1e9, left: 1e9 }; // this account's share of the storage
 // Supabase's direct address for files, which is quicker for large uploads. If it can't be reached, the usual one is used.
 let STORAGE = SUPABASE_URL.replace(/^https:\/\/([a-z0-9]+)\.supabase\.co$/, 'https://$1.storage.supabase.co');
 
@@ -22,20 +22,26 @@ sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') { forget().fi
 // ---- accounts
 export const account = {
   recovering,
-  async isOpen() { const { data, error } = await sb.rpc('vault_is_open'); if (error) throw say(OFFLINE); return data; },
-  async signUp({ name, email, password }) {
-    const r = await fetch(`${SUPABASE_URL}/functions/v1/signup`, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ name, email, password }) }).catch(() => { throw say(OFFLINE); });
-    const b = await r.json().catch(() => ({}));
-    if (!r.ok) throw say(b.error || "Couldn't create the account. Try again.", r.status);
-    await account.logIn({ email, password });
+  holding: recovering, // logged in, but still choosing a password, so the vault stays shut
+  async isNew() { const { data, error } = await sb.rpc('vault_is_open'); if (error) throw say(OFFLINE); return data; },
+  // Sends a code by email. The password only goes along when this is the first account of a vault without a mailbox.
+  async sendCode({ action, name, email, password }) {
+    const ask = async (more) => {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/signup`, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, name, email, ...more }) }).catch(() => { throw say(OFFLINE); });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw say(b.error || "The code couldn't be sent. Try again in a moment.", r.status);
+      return b;
+    };
+    return ask(action === 'start' && (await account.isNew()) ? { password } : {});
+  },
+  async confirm({ email, code, what }) {
+    account.holding = true; account.done = false;
+    const { error } = await sb.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code, type: what === 'forgot' ? 'recovery' : 'signup' });
+    if (error) throw say(lost(error) ? OFFLINE : error.status === 429 ? 'Too many tries. Wait a few minutes, then try again.' : "That code isn't right, or it is too old. Check it, or ask for a new one.");
   },
   async logIn({ email, password }) {
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
     if (error) throw say(lost(error) ? OFFLINE : error.status === 429 ? 'Too many tries. Wait a few minutes, then try again.' : 'That email and password don\'t match.');
-  },
-  async forgot(email) {
-    const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
-    if (error) throw say(error.status === 429 ? 'An email was sent a moment ago. Wait a while before asking again.' : lost(error) ? OFFLINE : "Couldn't send the email. Try again later.");
   },
   async setPassword(password) {
     const { error } = await sb.auth.updateUser({ password });
@@ -176,7 +182,7 @@ export async function saveData(blob, filename) {
 const assets = {
   async upload(blob, { type, progress, started } = {}) {
     if (blob.size > limits.file) throw code('too_large', 'This file is over 50 MB.');
-    if (used + blob.size > QUOTA) throw code('quota_or_state');
+    if (blob.size > room.left) throw code('quota_or_state');
     const id = crypto.randomUUID().replaceAll('-', ''), s = await session();
     if (!s) throw code('upstream_auth');
     await new Promise((ok, no) => {
@@ -184,14 +190,14 @@ const assets = {
       x.open('POST', `${STORAGE}/storage/v1/object/vault/${path(id)}`);
       for (const [k, v] of Object.entries({ apikey: SUPABASE_KEY, Authorization: `Bearer ${s.access_token}`, 'Content-Type': type || 'application/octet-stream', 'Cache-Control': 'max-age=31536000' })) x.setRequestHeader(k, v);
       x.upload.onprogress = (e) => progress?.(e.loaded / e.total);
-      x.onloadend = () => { if (!x.status && STORAGE !== SUPABASE_URL) STORAGE = SUPABASE_URL; return (x.status >= 200 && x.status < 300 ? ok() : no(code(!x.status ? 'store_unavailable' : x.status === 401 ? 'upstream_auth' : x.status === 413 ? 'too_large' : 'upstream_error', 'The file was refused.'))); };
+      x.onloadend = () => { if (!x.status && STORAGE !== SUPABASE_URL) STORAGE = SUPABASE_URL; return (x.status >= 200 && x.status < 300 ? ok() : no(code(!x.status ? 'store_unavailable' : x.status === 401 ? 'upstream_auth' : x.status === 413 ? 'too_large' : /row-level|policy/i.test(x.responseText) ? 'quota_or_state' : 'upstream_error', 'The file was refused.'))); };
       started?.(() => x.abort());
       x.send(blob);
     });
-    used += blob.size;
+    room.used += blob.size; room.left -= blob.size;
     return { id, sizeBytes: blob.size, contentType: type };
   },
-  async list() { const { data, error } = await sb.rpc('vault_bytes'); if (error) throw fault(error); used = Number(data); return { usage: { bytes: used, maxBytes: QUOTA } }; },
+  async list() { const { data, error } = await sb.rpc('vault_room'); if (error) throw fault(error); room = data; return { usage: { bytes: room.used, maxBytes: room.max } }; },
   async delete(id) { const { error } = await sb.storage.from('vault').remove([path(id)]); if (error) throw fault(error); links.delete(id); return { deleted: true }; },
 };
 
@@ -201,7 +207,7 @@ const user = {
 };
 export async function use(name) {
   const s = await session();
-  if (!s || (recovering && !account.done)) return null;
+  if (!s || (account.holding && !account.done)) return null;
   if (!uid) { uid = s.user.id; live(); }
   return { db, assets, user }[name] ?? null;
 }
@@ -218,7 +224,7 @@ export async function askReview(url, method, body) {
   const [, token, rest] = /^\/s\/([^/?]+)(.*)$/.exec(url), pass = `review:${token}`;
   const r = await fetch(`${SUPABASE_URL}/functions/v1/review`, {
     method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token, client: guest, grant: grants.get(token) || keep(pass), pass: keep('pass'), method, path: rest || '/', body }),
+    body: JSON.stringify({ token, client: guest, grant: grants.get(token) || keep(pass), pass: keep('pass'), account: (await session())?.access_token, method, path: rest || '/', body }),
   }).catch(() => { throw say("Can't reach this review. Check your connection and try again."); });
   const b = await r.json().catch(() => ({}));
   if (!r.ok) throw say(b.error || 'Something went wrong. Try again.', r.status);

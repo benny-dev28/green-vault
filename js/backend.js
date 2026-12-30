@@ -363,6 +363,11 @@ const routes = [
     const a = b.asset_id ? file(b.asset_id) : null, f = !a && b.folder_id ? folder(b.folder_id) : null, p = project(a?.project_id ?? f?.project_id ?? b.project_id);
     if (!a && !f) throw oops("A whole project can't be shared. Share a folder or a file inside it.");
     if (p.restricted) throw oops('This project is locked. Unlock it in Project settings to share from it.');
+    // The plain link to something, for people with an account. There is one for each thing, made the first time it is copied.
+    if (b.member) {
+      const had = all('shares', (s) => s.member && (a ? s.asset_id === a.id : s.folder_id === f.id && !s.asset_id))[0], usual = mem.mine.get('brand')?.links ?? {};
+      return shareJson(had ?? await save('shares', { id: newId(), token: newId() + newId(), member: true, title: (a ?? f).name, project_id: p.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null, pw: null, expires_at: null, allow_download: !!usual.allow_download, allow_comments: usual.allow_comments ?? true, allow_approve: usual.allow_approve ?? true, watermark: !!usual.watermark, created_at: Date.now() }));
+    }
     return shareJson(await save('shares', {
       id: newId(), token: newId() + newId(), title: (a ?? f).name, project_id: p.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
       pw: null, expires_at: null, allow_download: false, allow_comments: true, allow_approve: true, watermark: false, created_at: Date.now(), ...(await shareFields(b)),

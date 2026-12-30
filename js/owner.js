@@ -57,7 +57,7 @@ export function Owner({ path, me, reloadMe }) {
   const openShare = (project, target, name) => setDialog(html`<${ShareDialog} me=${me} name=${name} project=${project} settings=${() => openSettings(project.id)} target=${target} onClose=${close} />`);
   const ctx = { openSettings, openShare, setDialog, close, reloadMe, me, newProject, upload, pick, search };
   let page;
-  if (!kind) page = html`<${Home} ...${ctx} />`;
+  if (!kind || kind === 'signup') page = html`<${Home} ...${ctx} />`;
   else if (kind === 'p' && id) page = html`<${Library} key=${id} id=${id} folder=${folder || null} group=${group} pane=${{ open: !!listed, toggle: () => (slim ? setDrawer(!drawer) : setPref('pane', !listed)) }} ...${ctx} />`;
   else if (kind === 'a' && id) page = html`<${Asset} id=${id} ...${ctx} />`;
   else if (kind === 'notifications') page = html`<${Notifications} reloadMe=${reloadMe} />`;
@@ -111,7 +111,7 @@ function Links({ setDialog, close, me }) {
   if (!data) return html`<${Loading} error=${error} />`;
   return html`<main class="page"><div class="page-head"><h1>Share links</h1></div>${!data.shares.length ? html`<div class="blank"><h2>No share links yet</h2><p>Open the menu on a folder or a file and choose Create share link to make one for a client.</p><${Link} href="/" class="btn">Go to projects<//></div>`
     : html`<ul class="rows">${data.shares.map((s) => { const dead = s.paused || (s.expires_at && s.expires_at < Date.now()), whole = !s.folder_id && !s.asset_id; return html`<li key=${s.id} class=${dead ? 'dead' : ''}><div class="row-main"><b translate="no">${s.title}</b><small>${s.views ? `Opened ${plural(s.views, 'time')} · last ${ago(s.last_viewed_at)}` : 'Not opened yet'}${s.title !== s.project ? ` · ${s.project}` : ''}</small></div>
-      <small class="row-info">${[google && (s.signin ? 'Project link' : 'Personal link'), s.has_password && 'Password', s.allow_download && 'Downloads on', s.watermark && 'Watermark', whole && 'Whole project', s.paused ? 'Off, project is locked' : dead ? 'Expired' : s.expires_at && `Until ${new Date(s.expires_at).toLocaleDateString(lang())}`].filter(Boolean).join(' · ')}</small>
+      <small class="row-info">${[google && (s.signin ? 'Project link' : 'Personal link'), s.has_password && 'Password', s.allow_download && 'Downloads on', s.watermark && 'Watermark', s.member && 'Needs an account', whole && 'Whole project', s.paused ? 'Off, project is locked' : dead ? 'Expired' : s.expires_at && `Until ${new Date(s.expires_at).toLocaleDateString(lang())}`].filter(Boolean).join(' · ')}</small>
       <button class="btn small" onClick=${() => copyText(s.url, 'Share link copied')}>Copy link</button>
       <${Menu} label=${`Options for ${s.title}`} items=${[s.people?.length > 0 && { label: 'See who opened it', run: () => setDialog(html`<${Dialog} title="Who opened this link" onClose=${close}><ul class="seen">${s.people.map((p) => html`<li><b>${p.name}</b><small>${p.email}</small><time>${ago(p.last)}</time></li>`)}</ul><//>`) }, { label: 'Open as a client', run: () => open(s.url, '_blank', 'noopener') }, { label: 'Edit', run: () => setDialog(html`<${ShareDialog} me=${me} share=${s} onChange=${refresh} onClose=${close} />`) },
         { label: 'Turn off link', danger: true, run: () => setDialog(html`<${Confirm} title="Turn off this link?" action="Turn off link" onClose=${close} onYes=${() => del(`/shares/${s.id}`).then(refresh)}>Anyone who has it will lose access right away. Their comments stay on your files.<//>`) }]} /></li>`; })}</ul>`}</main>`;

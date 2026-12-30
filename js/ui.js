@@ -128,7 +128,8 @@ export function working(msg, stop) {
   push({ msg, action, id, stay: true });
   return { say: (m) => push({ msg: m, action, id, stay: true }), done: (m) => push({ msg: m, id }) };
 }
-export async function copyText(text, said = 'Link copied') { try { await navigator.clipboard.writeText(text); toast(said); } catch { toast('Copying was blocked. Select the link and copy it.'); } }
+// Some browsers only allow copying right after a click, so wording that is still on its way is handed over as a promise.
+export async function copyText(text, said = 'Link copied') { try { if (text?.then && globalThis.ClipboardItem) { const later = text; text = null; await navigator.clipboard.write([new ClipboardItem({ 'text/plain': later.then((t) => new Blob([t], { type: 'text/plain' })) })]).catch(async () => navigator.clipboard.writeText(await later)); } else await navigator.clipboard.writeText(await text); toast(said); } catch { toast('Copying was blocked. Select the link and copy it.'); } }
 export function Toasts() {
   const [list, set] = useState([]);
   push = (t) => { set((l) => { const i = l.findIndex((x) => x.id === t.id); return i < 0 ? [...l.slice(-2), t] : t.msg ? l.map((x) => (x.id === t.id ? t : x)) : l.filter((x) => x.id !== t.id); }); if (!t.stay) setTimeout(() => set((l) => l.filter((x) => x.id !== t.id)), t.action ? 8000 : 5000); };

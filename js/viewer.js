@@ -225,7 +225,7 @@ function Composer({ v, base, perms, timed, time, media, input, drawing, setDrawi
     setBusy(false);
   };
   return html`<form class="composer" onSubmit=${send}>
-    ${asked && !perms.known ? html`<${Who} ...${{ email, setEmail, name, setName, perms }} />` : perms.viewer ? html`<p class="as" title=${perms.viewer.email}>Commenting as <b translate="no">${perms.viewer.name}</b><button type="button" class="text" onClick=${perms.leave}>Not you?</button></p>` : !perms.known && html`<p class="as">Commenting as <b translate="no">${name}</b><button type="button" class="text" onClick=${() => setAsked(true)}>Edit</button></p>`}
+    ${asked && !perms.known ? html`<${Who} ...${{ email, setEmail, name, setName, perms }} />` : perms.viewer ? html`<p class="as" title=${perms.viewer.email}>Commenting as <b translate="no">${perms.viewer.name}</b>${perms.leave && html`<button type="button" class="text" onClick=${perms.leave}>Not you?</button>`}</p>` : !perms.known && html`<p class="as">Commenting as <b translate="no">${name}</b><button type="button" class="text" onClick=${() => setAsked(true)}>Edit</button></p>`}
     <textarea ref=${input} rows="3" aria-label="Comment" placeholder="Leave a comment" value=${body} onFocus=${() => media.current?.pause()} onInput=${(e) => set(e.target.value)}
       onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e); if (e.key === 'Escape') e.target.blur(); }}></textarea>
     <div>${timed && v.playable && html`<label class="chip"><input type="checkbox" checked=${pin || strokes.length > 0} onChange=${(e) => setPin(e.target.checked)} />${timecode(time, v.fps)}</label>`}
