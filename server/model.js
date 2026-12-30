@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import { createReadStream } from 'node:fs';
 import { createDeflateRaw, crc32 } from 'node:zlib';
 import { arrange, freeName, safeName, zipper } from '../public/js/zip.js';
+import { sendSmaller } from './media.js';
 import { bad, missing, newId, inlineType, disposition, text } from './lib.js';
 
 // One status per file. Clients can only set the verdicts, and see nothing of the others.
@@ -112,6 +113,7 @@ export function model({ db, storage, ownerName }) {
         if (!e || e.code === 'ECONNABORTED' || res.headersSent) ok(); else no(e);
       }));
     },
+    async download(res, v, { short, bitrate }) { return short ? sendSmaller(res, await storage.input(v.key), v, { short, bitrate }) : m.send(res, v.key, { filename: v.filename, download: true }); },
     play(res, v) {
       const name = v.proxy_key || v.filename, type = inlineType(name);
       if (!type) throw missing('This file has no preview.');

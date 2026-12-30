@@ -1,12 +1,13 @@
 // How the interface reaches its data without a server of its own. It answers the same calls as the
 // server version, using the database (db) and file storage (assets) that platform.js provides:
 // claude.ai's in hosted/js/platform.js, or Supabase's in cloud/js/platform.js.
-import { prepare, preview, lighter, sizeUp, Refused } from './media.js';
+import { prepare, preview, lighter, sizeUp, smaller, Refused } from './media.js';
 import { arrange, crc32, freeName, safeName, zipper } from './zip.js';
 import { use, blobUrl, saveBlob, saveData, blobLink, limits, signedOut, account, claudeTags, shares, askReview, google } from './platform.js';
 
 export { account, claudeTags, shares, google };
 export const hosted = true;
+export const ART_MAX = limits.art;
 export const LIMIT_NOTE = `${limits.note} Larger videos are turned into a smaller review copy as they upload, up to about ${Math.floor((limits.target * 8) / 364_000 / 60)} minutes each.`;
 
 // Links inside the page look like #p-abc123-f-def456
@@ -121,7 +122,8 @@ function projectFields(b) {
   if (b.name !== undefined) o.name = title(b.name, 'The project name');
   for (const k of ['pinned', 'muted', 'inactive', 'restricted']) if (b[k] !== undefined) o[k] = !!b[k];
   if (b.look !== undefined) o.look = /^(picture|art|glass|photos|play|silk)$/.test(b.look) ? b.look : null;
-  if (b.art !== undefined) { if (b.art && (b.art.length > 65_000 || !/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.art))) throw oops("That picture can't be used as a cover."); o.art = b.art || null; }
+  if (b.art !== undefined) { if (b.art && (b.art.length > limits.art || !/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.art))) throw oops("That picture can't be used as a cover."); o.art = b.art || null; }
+  if (o.look !== undefined && o.look !== 'art') o.art = null; // a picture that is no longer the cover isn't kept
   return o;
 }
 const projectInfo = (p) => ({ id: p.id, name: p.name, restricted: !!p.restricted });
@@ -258,7 +260,11 @@ const routes = [
       assets: (q.get('deep') ? all('files', (f) => f.project_id === id && !f.deleted_at && alive(f, f.folder_id) && (!at || chain(f.folder_id).some((x) => x.id === at))).sort(byName) : inside(id, at)).map((f) => ({ ...card(f), bytes: size(f), where: (f.folder_id ?? null) === at ? null : chain(f.folder_id)[0].name })),
     };
   }],
-  ['GET /projects/:/tree', ([id]) => ({ folders: all('folders', (f) => f.project_id === id && !f.deleted_at).sort(byName) })],
+  ['GET /projects/:/tree', ([id]) => {
+    const files = all('files', (f) => f.project_id === id && alive(f, f.folder_id)), kinds = {};
+    for (const f of files) kinds[latest(f).kind] = (kinds[latest(f).kind] || 0) + 1;
+    return { folders: all('folders', (f) => f.project_id === id && alive(f, f.parent_id)).sort(byName).map((f) => ({ id: f.id, parent_id: f.parent_id ?? null, name: f.name, files: files.filter((x) => x.folder_id === f.id).length })), files: files.length, kinds };
+  }],
   ['POST /folders', (_, b) => { editor(); return addFolder(b.project_id, place(b.project_id, b.parent_id), b.name); }],
   ['POST /folders/ensure', async (_, b) => {
     editor();
@@ -380,6 +386,19 @@ export async function download(base, v) {
   await saveBlob(blobOf(v), filename);
 }
 
+// Makes a smaller MP4 of a video, here in the browser, and downloads that.
+export async function downloadSmaller(base, v, size, tell, going = () => true) {
+  const url = base && askReview ? (await askReview(`${base}/download/${v.id}`, 'GET')).url : await blobLink(blobOf(v)), r = await fetch(url).catch(() => null);
+  if (!r?.ok) throw oops("Couldn't fetch that video. Check your connection and try again.");
+  const parts = [], reader = r.body.getReader(); let got = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; if (!going()) { reader.cancel(); return false; } parts.push(value); got += value.length; tell(0.2 * Math.min(1, got / v.size)); }
+  const job = { get state() { return going() ? 'uploading' : 'cancelled'; } };
+  const made = await smaller(new File(parts, v.filename, { type: 'video/mp4' }), { ...size, item: job, onProgress: (p) => { if (going()) tell(0.2 + 0.8 * p); else job.stop?.(); } }).catch((e) => { if (!going()) return false; throw e; });
+  if (made === false || !going()) return false;
+  if (!made) throw oops("This browser can't make that size. Try Chrome or Edge on a computer, or download the full quality.");
+  await saveData(made.blob, `${safeName(v.filename.replace(/\.[^.]+$/, ''))} ${size.short}p.${made.ext}`);
+  return true;
+}
 // Packs folders and files into one ZIP, here in the browser. `tell` hears how far it is.
 export async function downloadZip(base, { folders = [], assets: files = [], name }, tell, going = () => true) {
   let list;
@@ -446,7 +465,7 @@ export async function sendFile(item, changed) {
     const v = {
       id: main.id, n: (old ? latest(old).n : 0) + 1, filename: src.name, size: main.sizeBytes, kind: made.kind, thumb: thumb?.id ?? null, thumb_size: thumb?.sizeBytes ?? 0, clip: clip?.id ?? null, clip_size: clip?.sizeBytes ?? 0,
       duration: made.duration ?? null, width: made.width ?? null, height: made.height ?? null, fps: made.fps ?? null, playable: !['file', 'pdf'].includes(made.kind) && !made.blind,
-      source_size: made.copy ? src.size : null, saved_ext: made.ext ?? null, silent: !!made.silent, created_at: now, ...more,
+      source_size: made.copy ? src.size : null, saved_short: made.short ?? null, saved_ext: made.ext ?? null, silent: !!made.silent, created_at: now, ...more,
     };
     let id = old?.id;
     try {
@@ -493,7 +512,7 @@ export async function sendFile(item, changed) {
     // Swap it in. The quick copy stays for a few hours, for anyone in the middle of watching it.
     const f = mem.files.get(item.saved.file);
     if (!f) { wipe(main); return; }
-    const full = { blob: main.id, size: main.sizeBytes, saved_ext: made.ext ?? null, source_size: made.copy ? src.size : null, silent: !!made.silent, draft: false }, quick = item.saved.version;
+    const full = { blob: main.id, size: main.sizeBytes, saved_ext: made.ext ?? null, source_size: made.copy ? src.size : null, saved_short: made.short ?? null, silent: !!made.silent, draft: false }, quick = item.saved.version;
     await patch('files', f.id, { versions: f.versions.map((v) => (v.id !== quick ? v : { ...v, ...full, quick_size: item.quickBytes ?? 0, swapped: Date.now() })) });
     // Copies made in the meantime get the full quality too.
     for (const c of all('files', (x) => x.versions.some((v) => v.copy && v.blob === quick))) await patch('files', c.id, { versions: c.versions.map((v) => (v.copy && v.blob === quick ? { ...v, ...full } : v)) });
@@ -509,6 +528,7 @@ export const cancelFile = (item) => { item.stops?.forEach((f) => { try { f(); } 
 // Clears away quick copies that were replaced a while ago.
 async function sweep() {
   if (!can.edit || !assets) return;
+  for (const p of [...mem.projects.values()]) if (p.art && p.look !== 'art') await patch('projects', p.id, { art: null }).catch(() => {}); // a cover picture nobody uses
   for (const f of [...mem.files.values()]) {
     const old = f.versions.filter((v) => v.blob && v.quick_size && Date.now() - v.swapped > 4 * 3600_000);
     if (!old.length) continue;

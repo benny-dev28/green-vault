@@ -70,7 +70,8 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   const projectExtra = (b) => {
     const o = {};
     for (const k of ['muted', 'inactive', 'restricted']) if (b[k] !== undefined) o[k] = !!b[k];
-    if (b.art !== undefined) { if (b.art && (b.art.length > 65_000 || !/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.art))) throw bad("That picture can't be used as a cover."); o.art = b.art || null; }
+    if (b.art !== undefined) { if (b.art && (b.art.length > 130_000 || !/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.art))) throw bad("That picture can't be used as a cover."); o.art = b.art || null; }
+    if (b.look !== undefined && b.look !== 'art') o.art = null; // a picture that is no longer the cover isn't kept
     return o;
   };
   r.get('/projects', (_req, res) => {
@@ -111,7 +112,9 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   });
   r.get('/projects/:id/tree', (req, res) => {
     model.project(req.params.id);
-    res.json({ folders: db.all('SELECT id, parent_id, name FROM folders WHERE project_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', req.params.id) });
+    const live = `WITH RECURSIVE t(id) AS (SELECT id FROM folders WHERE project_id = @p AND parent_id IS NULL AND deleted_at IS NULL UNION SELECT x.id FROM folders x JOIN t ON x.parent_id = t.id WHERE x.deleted_at IS NULL)`;
+    const kinds = Object.fromEntries(db.all(`${live} SELECT kind, count(*) c FROM (SELECT (SELECT kind FROM versions v WHERE v.asset_id = a.id ORDER BY n DESC LIMIT 1) kind FROM assets a WHERE a.project_id = @p AND a.deleted_at IS NULL AND (a.folder_id IS NULL OR a.folder_id IN t)) GROUP BY kind`, { p: req.params.id }).map((x) => [x.kind, x.c]));
+    res.json({ folders: db.all(`${live} SELECT id, parent_id, name, (SELECT count(*) FROM assets a WHERE a.folder_id = f.id AND a.deleted_at IS NULL) files FROM folders f WHERE id IN t ORDER BY name COLLATE NOCASE`, { p: req.params.id }), files: Object.values(kinds).reduce((a, b) => a + b, 0), kinds });
   });
 
   // Folders
@@ -187,7 +190,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   });
   r.get('/media/:id', (req, res) => model.play(res, model.version(req.params.id)));
   r.get('/thumb/:id', (req, res) => model.thumb(res, model.version(req.params.id)));
-  r.get('/download/:id', (req, res) => { const v = model.version(req.params.id); return model.send(res, v.key, { filename: v.filename, download: true }); });
+  r.get('/download/:id', (req, res) => { const v = model.version(req.params.id); return model.download(res, v, req.query); });
 
   // Comments
   r.get('/versions/:id/comments', (req, res) => { res.json({ comments: model.comments(model.version(req.params.id).id) }); });

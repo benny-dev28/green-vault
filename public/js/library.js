@@ -1,7 +1,7 @@
 // Inside a project: folders and files, laid out like a computer's, with ways to look at, sort and pick them.
 import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Dialog, NameDialog, AssetCard, FolderCard, Tick, Picture, Status, STATUS, STAGES, statusItems, factsOf, bytes, clock, plural, LIMIT_NOTE, prefs, setPref, shares, place, go } from './ui.js';
 import { Arriving, uploading } from './upload.js';
-import { post, patch, each, trash, trashAll, useDrop, copyLink, copyItems, downloadItems } from './actions.js';
+import { post, patch, each, trash, trashAll, useDrop, copyLink, copyItems, downloadItems, downloadChoices } from './actions.js';
 
 // ---- how the page looks, remembered in this browser
 const VIEW = { layout: 'grid', size: 3, shape: 'square', fill: false, status: true, info: true, play: true, full: false, deep: false };
@@ -57,8 +57,33 @@ export function PlaceDialog({ projectId, root, list, copying, onPick, onClose })
 
 const Stat = ({ a, set }) => html`<${Menu} label=${`Status of ${a.name}`} cls=${`stat label s-${a.status}`} items=${statusItems(a.status, set)}><span>${a.status === 'none' ? 'Set status' : STATUS[a.status]}</span><${Icon} i="fold" size="13" /><//>`;
 
-export function Library({ id, folder, setDialog, close, me, upload, pick, openShare, openSettings }) {
-  const view = { ...VIEW, ...prefs().view }, setView = (x) => setPref('view', { ...view, ...x }), sort = SORTS[prefs().fileSort] ? prefs().fileSort : 'name', shut = prefs().shut || {};
+// What can be done to files and folders of a project, from their cards and from the side area alike.
+export function toolsFor({ project, me, setDialog, close, openShare, after = () => {} }) {
+  const move = (list, to) => each(list.filter((x) => x.id !== to), (x) => api(`/${x.type === 'asset' ? 'assets' : 'folders'}/${x.id}`, { method: 'PATCH', body: { [x.type === 'asset' ? 'folder_id' : 'parent_id']: to } }), list.length > 1 && `${plural(list.length, 'item')} moved`).then(after);
+  const taking = (run) => ({
+    onDragOver: (e) => { if ([...e.dataTransfer.types].includes('text/x-item')) { e.preventDefault(); e.currentTarget.classList.add('target'); } }, onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('target'); },
+    onDrop: (e) => { const d = e.dataTransfer.getData('text/x-item'); if (!d) return; e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove('target'); run(JSON.parse(d)); },
+  });
+  const dropTo = (to) => (me.edit ? taking((list) => move(list, to)) : {});
+  const moveTo = (list) => setDialog(html`<${PlaceDialog} projectId=${project.id} root=${project.name} list=${list} onPick=${(to) => move(list, to.folder_id)} onClose=${close} />`);
+  const copyTo = (list) => setDialog(html`<${PlaceDialog} copying projectId=${project.id} root=${project.name} list=${list} onPick=${(to) => copyItems(list, to)} onClose=${close} />`);
+  const rename = (type, x) => setDialog(html`<${NameDialog} title="Rename" label="Name" value=${x.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/${type === 'asset' ? 'assets' : 'folders'}/${x.id}`, { name })} />`);
+  const newFolder = (parent) => setDialog(html`<${NameDialog} title="New folder" label="Folder name" action="Create folder" onClose=${close} onSave=${(name) => post('/folders', { project_id: project.id, parent_id: parent, name })} />`);
+  const share = (x) => openShare(project, { [`${x.type}_id`]: x.id, project_id: project.id }, x.name);
+  // The same for a file, a folder, and the folder you are in.
+  const sending = (x) => [shares && { icon: 'send', label: 'Create share link', run: () => share(x) }, shares && { icon: 'link', label: 'Copy link', run: () => copyLink({ project_id: project.id, ...x }) }];
+  const placing = (x) => [{ icon: 'copy', label: 'Duplicate', line: true, run: () => copyItems([x]) }, { icon: 'move', label: 'Move', run: () => moveTo([x]) }, { icon: 'copyto', label: 'Copy to', run: () => copyTo([x]) }];
+  const saving = (x) => { const into = x.type === 'asset' && downloadChoices(x.version); return { icon: 'down', label: x.type === 'folder' ? 'Download as ZIP' : 'Download', ...(into ? { into } : { run: () => downloadItems([x]) }) }; };
+  const items = (x, gone) => [...sending(x), ...placing(x), { icon: 'pen', label: 'Rename', line: true, run: () => rename(x.type, x) }, saving(x), { icon: 'trash', label: 'Move to trash', danger: true, line: true, run: () => trash(x.type, { project_id: project.id, ...x }, null, gone) }];
+  return { move, taking, dropTo, moveTo, copyTo, newFolder, share, items };
+}
+
+// Everything of one type in a project, wherever it is kept.
+export const GROUPS = { video: ['Videos', 'film'], image: ['Pictures', 'image'], audio: ['Sound', 'audio'], file: ['Documents', 'file'] };
+export const groupOf = (kind) => (GROUPS[kind] ? kind : 'file');
+
+export function Library({ id, folder, group, pane,  setDialog, close, me, upload, pick, openShare, openSettings }) {
+  const view = { ...VIEW, ...prefs().view, ...(group && { deep: true }) }, setView = (x) => setPref('view', { ...VIEW, ...prefs().view, ...x }), sort = SORTS[prefs().fileSort] ? prefs().fileSort : 'name', shut = prefs().shut || {};
   const query = [folder && `folder=${folder}`, view.deep && 'deep=1'].filter(Boolean).join('&');
   const { data: fresh, error, refresh } = useLoad(() => api(`/projects/${id}/contents${query && `?${query}`}`), [id, folder, view.deep]);
   // While the same place loads another way, what is there stays on screen.
@@ -69,12 +94,12 @@ export function Library({ id, folder, setDialog, close, me, upload, pick, openSh
   const [picked, pickSet] = useState(new Set()), [find, setFind] = useState(''), [only, setOnly] = useState(null), [, look] = useState(0);
   latest.current = refresh;
   useEffect(() => { const f = () => look((n) => n + 1); addEventListener('uploads', f); return () => removeEventListener('uploads', f); }, []);
-  useEffect(() => { pickSet(new Set()); setFind(''); setOnly(null); from.current = null; }, [id, folder]);
+  useEffect(() => { pickSet(new Set()); setFind(''); setOnly(null); from.current = null; }, [id, folder, group]);
   const pending = data?.assets.some((a) => ['queued', 'running'].includes(a.version.proc));
   useEffect(() => { if (pending) { const t = setInterval(() => latest.current(), 4000); return () => clearInterval(t); } }, [pending]);
 
   const want = find.trim().toLowerCase(), named = (x) => x.name.toLowerCase().includes(want);
-  const folders = !data || view.deep || only ? [] : data.folders.filter(named), assets = !data ? [] : data.assets.filter((a) => named(a) && (!only || a.status === only)).sort(ORDER[sort]);
+  const folders = !data || view.deep || only ? [] : data.folders.filter(named), assets = !data ? [] : data.assets.filter((a) => named(a) && (!group || groupOf(a.version.kind) === group) && (!only || a.status === only)).sort(ORDER[sort]);
   const every = [...folders.map((f) => ({ type: 'folder', ...f })), ...assets.map((a) => ({ type: 'asset', ...a }))], key = (x) => `${x.type}:${x.id}`;
   const chosen = every.filter((x) => picked.has(key(x))), clear = () => pickSet(new Set());
   const keys = useRef(); keys.current = { all: () => pickSet(new Set(every.map(key))), clear, some: chosen.length > 0 };
@@ -88,7 +113,7 @@ export function Library({ id, folder, setDialog, close, me, upload, pick, openSh
   }, []);
   if (!data) return html`<${Loading} error=${error} />`;
 
-  const at = (f) => (f ? `/p/${id}/f/${f}` : `/p/${id}`), here = data.crumbs.at(-1)?.name ?? data.project.name;
+  const at = (f) => (f ? `/p/${id}/f/${f}` : `/p/${id}`), here = group ? GROUPS[group][0] : data.crumbs.at(-1)?.name ?? data.project.name;
   // ---- picking. Holding shift takes everything between the last one and this one.
   const toggle = (x, on, range) => {
     const next = new Set(picked), i = every.findIndex((y) => key(y) === key(x)), j = every.findIndex((y) => key(y) === from.current);
@@ -104,31 +129,12 @@ export function Library({ id, folder, setDialog, close, me, upload, pick, openSh
     draggable: true, onDragStart: (e) => e.dataTransfer.setData('text/x-item', JSON.stringify((picked.has(key(x)) ? chosen : [x]).map((y) => ({ type: y.type, id: y.id })))),
   });
   // ---- changing
-  const move = (list, to) => each(list.filter((x) => x.id !== to), (x) => api(`/${x.type === 'asset' ? 'assets' : 'folders'}/${x.id}`, { method: 'PATCH', body: { [x.type === 'asset' ? 'folder_id' : 'parent_id']: to } }), list.length > 1 && `${plural(list.length, 'item')} moved`).then(clear);
+  const tools = toolsFor({ project: data.project, me, setDialog, close, openShare, after: clear }), { move, taking, dropTo, moveTo, copyTo, share } = tools, newFolder = () => tools.newFolder(folder);
   const setStatus = (list, s) => each(list.filter((x) => x.type !== 'folder'), (x) => api(`/assets/${x.id}`, { method: 'PATCH', body: { status: s } }), list.length > 1 && `${plural(list.length, 'file')} set to ${STATUS[s].toLowerCase()}`);
-  const taking = (run) => ({
-    onDragOver: (e) => { if ([...e.dataTransfer.types].includes('text/x-item')) { e.preventDefault(); e.currentTarget.classList.add('target'); } }, onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('target'); },
-    onDrop: (e) => { const d = e.dataTransfer.getData('text/x-item'); if (!d) return; e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove('target'); run(JSON.parse(d)); },
-  });
-  const dropTo = (to) => (me.edit ? taking((list) => move(list, to)) : {});
-  const moveTo = (list) => setDialog(html`<${PlaceDialog} projectId=${id} root=${data.project.name} list=${list} onPick=${(to) => move(list, to.folder_id)} onClose=${close} />`);
-  const copyTo = (list) => setDialog(html`<${PlaceDialog} copying projectId=${id} root=${data.project.name} list=${list} onPick=${(to) => copyItems(list, to)} onClose=${close} />`);
-  const rename = (type, x) => setDialog(html`<${NameDialog} title="Rename" label="Name" value=${x.name} action="Rename" onClose=${close} onSave=${(name) => patch(`/${type === 'asset' ? 'assets' : 'folders'}/${x.id}`, { name })} />`);
-  const newFolder = () => setDialog(html`<${NameDialog} title="New folder" label="Folder name" action="Create folder" onClose=${close} onSave=${(name) => post('/folders', { project_id: id, parent_id: folder, name })} />`);
-  const share = (x) => openShare(data.project, { [`${x.type}_id`]: x.id, project_id: id }, x.name);
-  // The same for a file, a folder, and the folder you are in.
-  const sending = (x) => [shares && { icon: 'send', label: 'Create share link', run: () => share(x) }, shares && { icon: 'link', label: 'Copy link', run: () => copyLink({ project_id: id, ...x }) }];
-  const placing = (x) => [{ icon: 'copy', label: 'Duplicate', line: true, run: () => copyItems([x]) }, { icon: 'move', label: 'Move', run: () => moveTo([x]) }, { icon: 'copyto', label: 'Copy to', run: () => copyTo([x]) }];
-  const items = (x) => [
-    { icon: 'tag', label: 'Select', run: () => toggle(x, true) },
-    ...sending(x), ...placing(x),
-    { icon: 'pen', label: 'Rename', line: true, run: () => rename(x.type, x) }, { icon: 'down', label: x.type === 'folder' ? 'Download as ZIP' : 'Download', run: () => downloadItems([x]) },
-    { icon: 'trash', label: 'Move to trash', danger: true, line: true, run: () => trash(x.type, x) }];
+  const items = (x) => [{ icon: 'tag', label: 'Select', run: () => toggle(x, true) }, ...tools.items(x)];
   const more = (x) => me.edit && html`<${Menu} label=${`Options for ${x.name}`} items=${items(x)} />`;
   const self = folder && { type: 'folder', id: folder, name: here, parent_id: data.crumbs.at(-2)?.id ?? null };
-  const hereItems = me.edit && (folder ? [...sending(self), ...placing(self), { icon: 'pen', label: 'Rename', line: true, run: () => rename('folder', self) }, { icon: 'down', label: 'Download as ZIP', run: () => downloadItems([self]) },
-    { icon: 'trash', label: 'Move to trash', danger: true, line: true, run: () => trash('folder', self, null, () => go(at(self.parent_id))) }]
-    : [{ icon: 'gear', label: 'Project settings', run: () => openSettings(id) }, { icon: 'addfolder', label: 'New folder', run: newFolder }]);
+  const hereItems = me.edit && !group && (folder ? tools.items(self, () => go(at(self.parent_id))) : [{ icon: 'gear', label: 'Project settings', run: () => openSettings(id) }, { icon: 'addfolder', label: 'New folder', run: newFolder }]);
   // ---- drawing
   const used = data.assets.reduce((m, a) => ({ ...m, [a.status]: (m[a.status] || 0) + 1 }), {}), total = (list) => bytes(list.reduce((n, x) => n + (x.bytes || 0), 0));
   const fileCard = (a) => { const x = { type: 'asset', ...a }; return html`<${AssetCard} key=${a.id} a=${a} base="" href="/a/${a.id}" view=${view} tick=${tickOf(x)} drag=${handle(x)} menu=${more(x)} stat=${view.status && view.layout !== 'board' ? (me.write ? html`<${Stat} a=${a} set=${(s) => setStatus([x], s)} />` : a.status !== 'none' && html`<${Status} s=${a.status} />`) : ' '} />`; };
@@ -139,11 +145,11 @@ export function Library({ id, folder, setDialog, close, me, upload, pick, openSh
       <${Picture} v=${v} base="" size="18" /><div class="files-name"><h3 title=${a.name}>${a.name}</h3><small>${factsOf(a)}</small></div><small class="files-len">${v.duration ? clock(v.duration) : ''}</small>${me.write ? html`<${Stat} a=${a} set=${(s) => setStatus([x], s)} />` : html`<${Status} s=${a.status} />`}${more(x)}</li>`; })}</ul>`;
   const stages = [...(used.none ? ['none'] : []), ...RANK.filter((k) => k !== 'none' && (STAGES[k] || used[k]))];
   const board = html`<div class="board">${stages.map((k) => { const mine = assets.filter((a) => a.status === k); return html`<div class="lane s-${k}" key=${k} ...${me.write && taking((list) => setStatus(list, k))}><header><${Status} s=${k} /><small>${mine.length}</small></header>${mine.map(fileCard)}${!mine.length && html`<p>Drag files here</p>`}</div>`; })}</div>`;
-  const arriving = uploading(id, folder), empty = !data.folders.length && !data.assets.length && !arriving, none = !empty && !folders.length && !assets.length && !arriving;
-  const steps = [{ name: 'Projects', href: '/' }, ...(folder ? [{ name: data.project.name, href: at(), to: null }, ...data.crumbs.slice(0, -1).map((c) => ({ name: c.name, href: at(c.id), to: c.id }))] : [])].map((s) => ({ ...s, go: () => go(s.href) }));
+  const arriving = !group && uploading(id, folder), empty = !data.folders.length && !data.assets.length && !arriving, none = !empty && !folders.length && !assets.length && !arriving;
+  const steps = [{ name: 'Projects', href: '/' }, ...(folder || group ? [{ name: data.project.name, href: at(), to: null }, ...data.crumbs.slice(0, -1).map((c) => ({ name: c.name, href: at(c.id), to: c.id }))] : [])].map((s) => ({ ...s, go: () => go(s.href) }));
 
   return html`<main class="page library ${over ? 'over' : ''} ${chosen.length ? 'picking' : ''} shape-${view.shape} ${view.fill ? 'fill' : ''} ${view.full ? 'full-names' : ''}" style=${{ '--card': `${SIZES[view.size - 1]}px` }} ...${zone}>
-    <header class="lib-bar"><${Crumbs} steps=${steps} here=${here} items=${hereItems} drop=${dropTo} />${data.project.restricted && html`<span class="tag" title="Only you can open this project"><${Icon} i="lock" size="14" />Locked</span>`}<span class="grow"></span>
+    <header class="lib-bar">${pane && html`<button class="icon-btn pane-btn" aria-label=${pane.open ? 'Hide the folder list' : 'Show the folder list'} title=${pane.open ? 'Hide the folder list' : 'Show the folder list'} aria-pressed=${pane.open} onClick=${pane.toggle}><${Icon} i="tree" /></button>`}<${Crumbs} steps=${steps} here=${here} items=${hereItems} drop=${dropTo} />${data.project.restricted && html`<span class="tag" title="Only you can open this project"><${Icon} i="lock" size="14" />Locked</span>`}<span class="grow"></span>
       ${me.edit && html`${folder && shares && html`<button class="btn" onClick=${() => share(self)}><${Icon} i="link" size="17" /><span>Share folder</span></button>`}
         <${Menu} label="Add" cls="btn primary add-btn" items=${[{ icon: 'addfolder', label: 'New folder', run: newFolder }, { icon: 'up', label: 'Upload files', line: true, run: () => pick(false) }, { icon: 'folder', label: 'Upload a folder', run: () => pick(true) }]}><${Icon} i="plus" size="18" /><span>Add</span><//>`}</header>
     ${!empty && html`<div class="lib-tools"><${ViewPanel} view=${view} set=${setView} />
@@ -151,9 +157,9 @@ export function Library({ id, folder, setDialog, close, me, upload, pick, openSh
       <${Menu} label="Show only one status" cls="tool" items=${[...RANK.filter((k) => used[k]).map((k) => ({ pill: k, label: STATUS[k], count: used[k], on: only === k, run: () => setOnly(k) })), only && { clear: true, label: 'Show all files', run: () => setOnly(null) }]}>${only ? html`<${Status} s=${only} />` : html`<${Icon} i="tag" size="17" /><span>All files</span>`}<//>
       <label class="finder in-here"><${Icon} i="search" size="15" /><input type="search" placeholder="Find in here" aria-label="Find in here" value=${find} onInput=${(e) => setFind(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Escape') { setFind(''); e.target.blur(); } }} /></label></div>`}
     ${empty && !me.edit ? html`<div class="blank"><h2>Nothing here yet</h2></div>` : empty ? html`<div class="blank drop"><h2>Drop files or folders here</h2><p>${LIMIT_NOTE}</p><div class="blank-go"><button class="btn primary" onClick=${() => pick(false)}>Choose files</button><button class="btn" onClick=${newFolder}>New folder</button></div></div>` : ''}
-    ${none && html`<div class="blank"><h2>Nothing matches</h2><button class="btn" onClick=${() => { setFind(''); setOnly(null); }}>Show everything</button></div>`}
+    ${none && html`<div class="blank"><h2>Nothing matches</h2><button class="btn" onClick=${() => { setFind(''); setOnly(null); if (group) go(at()); }}>Show everything</button></div>`}
     ${folders.length > 0 && section('folders', 'Folders', folders.map((f) => ({ type: 'folder', ...f })), html`<div class="grid folders">${folders.map((f) => { const x = { type: 'folder', ...f }; return html`<${FolderCard} key=${f.id} f=${f} href=${at(f.id)} tick=${tickOf(x)} drop=${{ ...handle(x), ...dropTo(f.id) }} menu=${more(x)} />`; })}</div>`)}
-    ${(assets.length > 0 || arriving) && section('files', view.deep ? 'All files' : 'Files', assets.map((a) => ({ type: 'asset', ...a })), html`${view.layout !== 'grid' && arriving && html`<div class="grid cards"><${Arriving} project=${id} folder=${folder} /></div>`}${view.layout === 'list' ? rows : view.layout === 'board' ? board : html`<div class="grid cards"><${Arriving} project=${id} folder=${folder} />${assets.map(fileCard)}</div>`}`, bar)}
+    ${(assets.length > 0 || arriving) && section('files', group ? here : view.deep ? 'All files' : 'Files', assets.map((a) => ({ type: 'asset', ...a })), html`${view.layout !== 'grid' && arriving && html`<div class="grid cards"><${Arriving} project=${id} folder=${folder} /></div>`}${view.layout === 'list' ? rows : view.layout === 'board' ? board : html`<div class="grid cards"><${Arriving} project=${id} folder=${folder} />${assets.map(fileCard)}</div>`}`, bar)}
     ${chosen.length > 0 && html`<div class="pickbar" role="toolbar" aria-label="Selected items"><button class="icon-btn" aria-label="Clear selection" onClick=${clear}><${Icon} i="x" size="18" /></button><b>${chosen.length} selected</b><small>${total(chosen)}</small><span class="rule"></span>
       ${me.write && chosen.some((x) => x.type === 'asset') && html`<${Menu} label="Set status" cls="btn small" items=${statusItems(null, (s) => setStatus(chosen, s))}><${Icon} i="tag" size="17" /><span>Status</span><//>`}
       <button class="btn small" onClick=${() => moveTo(chosen)}><${Icon} i="move" size="17" /><span>Move</span></button>

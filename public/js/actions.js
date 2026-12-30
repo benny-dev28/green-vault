@@ -1,5 +1,6 @@
 // Things several pages do to projects, folders and files.
-import { api, go, toast, fail, useState, useRef, plural, toHref, downloadZip, download, working, copyText } from './ui.js';
+import { api, go, toast, fail, useState, useRef, plural, toHref, downloadZip, download, working, copyText, bytes, downloadSmaller } from './ui.js';
+import { sizesOf, NAMES } from './sizes.js';
 import { readDrop } from './upload.js';
 
 // Every change is announced, so the sidebar and open page refresh themselves.
@@ -18,7 +19,7 @@ export const trash = async (type, x, refresh, after) => {
   try {
     await api(`/trash/${type}/${x.id}`, { method: 'POST' }); // leave the page before anything reloads it
     after?.(); refresh?.(); changed();
-    toast(`“${x.name}” moved to trash`, { label: 'Undo', run: () => post(`/trash/${type}/${x.id}/restore`).then(() => { refresh?.(); if (after) go(`/a/${x.id}`); }, fail) });
+    toast(`“${x.name}” moved to trash`, { label: 'Undo', run: () => post(`/trash/${type}/${x.id}/restore`).then(() => { refresh?.(); if (after) go(pathOf({ ...x, type })); }, fail) });
   } catch (e) { fail(e); }
 };
 export const trashAll = (list) => each(list, (x) => api(`/trash/${x.type}/${x.id}`, { method: 'POST' }), [`${plural(list.length, 'item')} moved to trash`, { label: 'Undo', run: () => each(list, (x) => api(`/trash/${x.type}/${x.id}/restore`, { method: 'POST' })) }]);
@@ -36,6 +37,25 @@ export async function copyItems(list, to) {
   if (wrong) return fail(wrong);
   if (to) toast(`${list.length > 1 ? plural(list.length, 'item') : `“${list[0].name}”`} copied to ${to.name}`, { label: 'Open', run: () => go(to.folder_id ? `/p/${to.project_id}/f/${to.folder_id}` : `/p/${to.project_id}`) });
   else toast(list.length > 1 ? `${plural(list.length, 'item')} duplicated` : `“${made.name}” made`);
+}
+
+// What a file can be downloaded as. Videos offer smaller sizes; everything else has just the one.
+export function downloadChoices(v, base = '') {
+  const s = sizesOf(v), whole = () => download(base, v).catch(fail);
+  if (!s) return null;
+  const row = (x, size, run, about) => ({ label: `${x.width} × ${x.height}`, tag: NAMES[x.short], note: `${about ? 'about ' : ''}${bytes(size)}`, run });
+  return [
+    { title: v.source_size ? 'Best quality kept here' : 'Original' }, row(s.own, v.size, whole),
+    s.copies.length > 0 && { title: 'Smaller copies, as MP4' }, ...s.copies.map((c) => row(c, c.size, () => shrinkAndSave(v, base, c), true)),
+  ];
+}
+async function shrinkAndSave(v, base, c) {
+  let on = true;
+  const note = working(`Getting your ${c.short}p copy ready…`, () => { on = false; note.done('Download cancelled'); });
+  try {
+    const ok = await downloadSmaller(base, v, { short: c.short, bitrate: c.bitrate }, (p) => on && note.say(`Making your ${c.short}p copy · ${Math.floor(p * 100)}%`), () => on);
+    if (ok && on) note.done(`Your ${c.short}p copy is downloading`);
+  } catch (e) { if (on) note.done(e.message); }
 }
 
 // One file downloads as it is. A folder, or several things at once, become one ZIP.

@@ -28,6 +28,9 @@ export async function downloadZip(base, { folders = [], assets = [], name }) {
   location.assign(`/api${q}`);
   return true;
 }
+export const ART_MAX = 130_000;
+// The server makes the smaller copy while it is sent.
+export async function downloadSmaller(base, v, { short, bitrate }) { location.assign(`/api${base}/download/${v.id}?short=${short}&bitrate=${bitrate}`); return true; }
 export const download = async (base, v) => { location.assign(fileUrl(base, 'download', v)); };
 
 // Addresses are ordinary paths.

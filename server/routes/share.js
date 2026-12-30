@@ -86,7 +86,7 @@ export function shareRoutes({ db, model, config }) {
   r.get('/:token/download/:id', (req, res) => {
     const v = version(req, req.params.id);
     if (!req.share.allow_download) throw new HttpError(403, "This link doesn't allow downloads.");
-    return model.send(res, v.key, { filename: v.filename, download: true });
+    return model.download(res, v, req.query);
   });
   r.get('/:token/zip', (req, res) => {
     const s = req.share;

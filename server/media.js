@@ -5,7 +5,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { extOf, inlineType } from './lib.js';
+import { disposition, extOf, HttpError, inlineType } from './lib.js';
 
 const run = promisify(execFile);
 // Limits what ffmpeg will open, so a playlist disguised as a video can't make it fetch other addresses.
@@ -28,6 +28,23 @@ async function probe(input) {
     fps: den && num ? Math.round((num / den) * 1000) / 1000 : null,
     vcodec: v?.codec_name, pix: v?.pix_fmt, acodec: a?.codec_name, hasVideo: !!v, vindex: v?.index,
   };
+}
+
+// Sends a smaller MP4 of a video while it is being made. A couple at a time, and it stops when nobody is waiting for it.
+let making = 0;
+export async function sendSmaller(res, input, v, { short, bitrate }) {
+  const side = [2160, 1440, 1080, 720, 540, 360].find((x) => x === Number(short)), rate = Math.min(16e6, Math.max(200_000, Number(bitrate) || 0));
+  if (!side || v.kind !== 'video') throw new HttpError(400, "That size can't be made.");
+  if (making >= 2) throw new HttpError(429, 'Two other videos are being made smaller right now. Try again in a minute.');
+  making++;
+  const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...SAFE, '-i', input, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `scale='if(gt(iw,ih),-2,min(${side},iw))':'if(gt(iw,ih),min(${side},ih),-2)',scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+    '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', String(Math.round(rate)), '-maxrate', String(Math.round(rate * 1.4)), '-bufsize', String(Math.round(rate * 2)), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  res.set({ 'Content-Type': 'video/mp4', 'Content-Disposition': disposition(`${v.filename.replace(/\.[^.]+$/, '')} ${side}p.mp4`), 'Cache-Control': 'private, no-store' });
+  await new Promise((ok) => {
+    const end = () => { p.kill('SIGKILL'); ok(); };
+    p.stdout.pipe(res, { end: false }); res.on('close', end); p.on('error', () => { res.destroy(); ok(); });
+    p.on('close', (code) => { if (code === 0) res.end(); else res.destroy(); ok(); });
+  }).finally(() => { making--; });
 }
 
 export function needsProxy(kind, filename, m) {

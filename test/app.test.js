@@ -255,6 +255,39 @@ test('folders download as a ZIP, and only what a link allows', async () => {
   await owner('DELETE', `/api/shares/${share.id}`);
 });
 
+test('the side area knows every folder and what kind of files there are', async () => {
+  const p = (await owner('POST', '/api/projects', { name: 'Tree' })).json, mk = async (name, parent_id) => (await owner('POST', '/api/folders', { project_id: p.id, parent_id, name })).json;
+  const a = await mk('A'), b = await mk('B', a.id), gone = await mk('Gone', a.id); await mk('Inside', gone.id);
+  await upload(`${dir}/clip.mp4`, { project_id: p.id, folder_id: b.id }); await upload(`${dir}/still.tif`, { project_id: p.id, folder_id: gone.id }); await settle();
+  await owner('POST', `/api/trash/folder/${gone.id}`);
+  const t = (await owner('GET', `/api/projects/${p.id}/tree`)).json;
+  assert.deepEqual(t.folders.map((f) => [f.name, f.parent_id, f.files]), [['A', null, 0], ['B', a.id, 1]], 'nothing from inside a trashed folder');
+  assert.deepEqual([t.files, t.kinds], [1, { video: 1 }]);
+  await owner('POST', `/api/trash/project/${p.id}`); await owner('DELETE', `/api/trash/project/${p.id}`);
+});
+
+test('a cover picture is only kept while it is the cover', async () => {
+  const p = (await owner('POST', '/api/projects', { name: 'Cover' })).json, art = `data:image/webp;base64,${'A'.repeat(90_000)}`, now = async () => (await owner('GET', '/api/projects')).json.projects.find((x) => x.id === p.id);
+  await owner('PATCH', `/api/projects/${p.id}`, { look: 'art', art }); assert.equal((await now()).art, art);
+  await owner('PATCH', `/api/projects/${p.id}`, { name: 'Cover 2' }); assert.equal((await now()).art, art, 'renaming keeps it');
+  await owner('PATCH', `/api/projects/${p.id}`, { look: 'photos' }); assert.equal((await now()).art, null);
+  assert.equal((await owner('PATCH', `/api/projects/${p.id}`, { look: 'art', art: `data:image/webp;base64,${'A'.repeat(140_000)}` })).status, 400);
+  await owner('POST', `/api/trash/project/${p.id}`); await owner('DELETE', `/api/trash/project/${p.id}`);
+});
+
+test('videos can be downloaded smaller', async () => {
+  const p = (await owner('POST', '/api/projects', { name: 'Sizes' })).json, id = await upload(`${dir}/clip.mp4`, { project_id: p.id }); await settle();
+  const v = (await owner('GET', `/api/assets/${id}`)).json.version, r = await owner.fetch(`/api/download/${v.id}?short=360&bitrate=600000`);
+  assert.equal(r.status, 200); assert.match(r.headers.get('content-disposition'), /clip 360p\.mp4/);
+  fs.writeFileSync(`${dir}/small.mp4`, Buffer.from(await r.arrayBuffer()));
+  const made = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', `${dir}/small.mp4`]));
+  assert.deepEqual(made.streams.map((x) => [x.codec_name, x.width]), [['h264', 640], ['aac', undefined]]); assert.ok(Math.abs(Number(made.format.duration) - 3) < 0.3);
+  assert.equal((await owner('GET', `/api/download/${v.id}?short=9999`)).status, 400);
+  const share = (await owner('POST', '/api/shares', { asset_id: id })).json; await guest('GET', `/api/s/${share.token}`);
+  assert.equal((await guest('GET', `/api/s/${share.token}/download/${v.id}?short=360`)).status, 403, 'only when the link allows downloads');
+  await owner('POST', `/api/trash/project/${p.id}`); await owner('DELETE', `/api/trash/project/${p.id}`);
+});
+
 test('search, recent files and settings', async () => {
   const find = async (q) => (await owner('GET', `/api/search?q=${encodeURIComponent(q)}`)).json;
   const a = await find('CLIP');

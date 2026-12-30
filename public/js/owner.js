@@ -2,7 +2,8 @@ import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, M
 import { addFiles, addTree, uploadDone, UploadTray, busyUploading } from './upload.js';
 import { Viewer } from './viewer.js';
 import { ProjectSettings, pictureOf } from './project.js';
-import { Library, PlaceDialog } from './library.js';
+import { Library, PlaceDialog, GROUPS } from './library.js';
+import { Pane } from './pane.js';
 import { ShareDialog } from './share.js';
 import { post, patch, del, each, trash, useDrop, copyLink, copyItems } from './actions.js';
 import { Sidebar, Search, Notifications, Settings, WhereTo } from './sidebar.js';
@@ -17,10 +18,15 @@ export function Login({ onDone }) {
     ${err && html`<p class="error" role="alert">${err}</p>`}<button class="btn primary" disabled=${!pw}>Sign in</button></form></main>`;
 }
 
+const narrow = matchMedia('(max-width: 860px)');
 export function Owner({ path, me, reloadMe }) {
   const [dialog, setDialog] = useState(null), [, redraw] = useState(0), files = useRef(), tree = useRef();
   const close = () => setDialog(null);
-  const [kind, id, , folder] = path;
+  const [kind, id, part, last] = path, folder = part === 'f' ? last : null, group = part === 'k' && GROUPS[last] ? last : null;
+  // The side area of a project. On a small screen it slides in over the page and leaves again once you choose something.
+  const [drawer, setDrawer] = useState(false), slim = narrow.matches, listed = kind === 'p' && id && (slim ? drawer : prefs().pane !== false);
+  useEffect(() => { setDrawer(false); }, [path.join('/')]);
+  useEffect(() => { const f = () => redraw((n) => n + 1); narrow.addEventListener('change', f); return () => narrow.removeEventListener('change', f); }, []);
   const search = () => setDialog(html`<${Search} onClose=${close} />`);
   const newProject = () => setDialog(html`<${NameDialog} title="New project" label="Project name" action="Create project" onClose=${close} onSave=${async (name) => { const p = await post('/projects', { name }); go(`/p/${p.id}`); }} />`);
   useEffect(() => {
@@ -50,7 +56,7 @@ export function Owner({ path, me, reloadMe }) {
   const ctx = { openSettings, openShare, setDialog, close, reloadMe, me, newProject, upload, pick, search };
   let page;
   if (!kind) page = html`<${Home} ...${ctx} />`;
-  else if (kind === 'p' && id) page = html`<${Library} key=${id} id=${id} folder=${folder || null} ...${ctx} />`;
+  else if (kind === 'p' && id) page = html`<${Library} key=${id} id=${id} folder=${folder || null} group=${group} pane=${{ open: !!listed, toggle: () => (slim ? setDrawer(!drawer) : setPref('pane', !listed)) }} ...${ctx} />`;
   else if (kind === 'a' && id) page = html`<${Asset} id=${id} ...${ctx} />`;
   else if (kind === 'notifications') page = html`<${Notifications} reloadMe=${reloadMe} />`;
   else if (kind === 'settings') page = html`<${Settings} me=${me} reloadMe=${reloadMe} signOut=${() => (account ? account.signOut() : api('/logout', { method: 'POST' }).then(() => location.assign('/'), fail))} />`;
@@ -58,7 +64,7 @@ export function Owner({ path, me, reloadMe }) {
   else if (kind === 'trash' && me.edit) page = html`<${Trash} ...${ctx} />`;
   else page = html`<div class="state"><p>That page doesn't exist.</p><${Link} href="/" class="btn">Go home<//></div>`;
   return html`<div class="shell ${kind === 'a' ? 'viewing' : ''} ${prefs().rail ? 'rail' : ''}">
-    <${Sidebar} ...${{ path, me, newProject, search, pick }} /><div class="content"><div class="view" key=${path.join('/') || 'home'}>${page}</div></div>
+    <${Sidebar} ...${{ path, me, newProject, search, pick }} /><div class="content ${listed ? 'with-pane' : ''}">${listed && html`<${Pane} key=${id} id=${id} folder=${folder} group=${group} shut=${() => (slim ? setDrawer(false) : setPref('pane', false))} slim=${slim} ...${ctx} />`}<div class="view" key=${path.join('/') || 'home'}>${page}</div></div>
     <input ref=${files} class="pick" type="file" multiple hidden onChange=${(e) => chosen(e)} /><input ref=${tree} type="file" webkitdirectory hidden onChange=${(e) => chosen(e, true)} />
     <${UploadTray} />${dialog}</div>`;
 }

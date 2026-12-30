@@ -11,6 +11,9 @@ send a link, and get comments pinned to the exact frame.
 - Copy link gives the plain address of a file or folder, which only opens for someone logged in to the vault.
 - Duplicate, Move and Copy to, for files and folders. Copies share the stored file, so they take no extra room, and it is only deleted with the last copy.
 - Folders, or several things at once, download as one ZIP.
+- Videos download as the original or as a smaller MP4 (4K down to 360p), made when asked for: in the browser on the website, by ffmpeg on your own server.
+- A side area in every project with its folders as a tree, and everything in it grouped by type.
+- Any picture can be a project cover. It is shrunk to 720 by 720, moves with a sense of depth (`public/js/living.js`), and is deleted once it is no longer the cover.
 - 1080p copies are made automatically for files browsers can't play (ProRes, HEVC, MXF, 4K). Originals are never changed.
 
 ## Try it on a computer

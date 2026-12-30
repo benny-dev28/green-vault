@@ -137,7 +137,7 @@ async function media(file, ext, stage, item) {
       try { await run.execute(); } catch (e) { if (item.state !== 'uploading') throw new Error('Cancelled'); throw new Refused(`This file couldn't be converted. Export it as an H.264 MP4 and add it again.`); }
       const type = webm ? 'video/webm' : 'video/mp4', blob = new Blob([output.target.buffer], { type });
       if (blob.size > LIMIT) { if (squeeze > 0.4 && !rewrap) continue; throw new Refused("This couldn't be made small enough to fit. Split it into shorter parts."); }
-      return { ...about, blob, type, ext: webm ? 'webm' : 'mp4', copy: !rewrap, thumb: await poster(blob) };
+      return { ...about, blob, type, ext: webm ? 'webm' : 'mp4', copy: !rewrap, ...(video && !rewrap && { short: side }), thumb: await poster(blob) };
     }
   } finally { input.dispose?.(); }
 }
@@ -159,10 +159,10 @@ export async function sizeUp(file, limits) {
 
 // The fast way to a light copy: the encoder shrinks each picture itself, which is about twice as
 // quick as drawing every frame first. Sound that is already AAC is carried over untouched.
-async function shrinkFast(M, input, video, audio, { width, height, bitrate, fps, onProgress, item }) {
+async function shrinkFast(M, input, video, audio, { width, height, bitrate, fps, onProgress, item, whole }) {
   if (await video.hasHighDynamicRange()) return null; // needs its colours converted, which the other way does
   const turn = await video.getRotation(), flat = turn % 180 ? { width: height, height: width } : { width, height };
-  const every = fps > 32 ? 2 : 1, plain = { codec: 'avc1.4d401f', ...flat, bitrate, framerate: fps / every, avc: { format: 'avc' } };
+  const every = fps > 32 && !whole ? 2 : 1, work = width * height * (fps / every), plain = { codec: work > 250e6 ? 'avc1.640034' : work > 64e6 ? 'avc1.640033' : work > 28e6 ? 'avc1.4d402a' : 'avc1.4d401f', ...flat, bitrate, framerate: fps / every, avc: { format: 'avc' } };
   let config = null;
   for (const c of [{ ...plain, hardwareAcceleration: 'prefer-hardware' }, plain]) if ((await VideoEncoder.isConfigSupported(c).catch(() => null))?.supported) { config = c; break; }
   if (!config) return null;
@@ -209,7 +209,7 @@ async function shrinkFast(M, input, video, audio, { width, height, bitrate, fps,
 }
 
 // Makes a light version of a video, or of a few seconds of it. Gives null when this browser can't.
-export async function lighter(file, { short, bitrate, sound: wantSound, start = 0, length, onProgress, item }) {
+export async function lighter(file, { short, bitrate, sound: wantSound, start = 0, length, onProgress, item, whole }) {
   const M = await mb(), input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
   try {
     if (!(await input.canRead())) return null;
@@ -224,14 +224,14 @@ export async function lighter(file, { short, bitrate, sound: wantSound, start = 
     if (audio && !webm) await aacReady(M, audio, 96_000);
     const about = { kind: 'video', duration, width: w, height: h, fps, silent: picked.any && !picked.track };
     if (!webm && !length) {
-      const blob = await shrinkFast(M, input, video, audio, { ...shape, fps, onProgress, item });
-      if (blob) return { ...about, blob, type: 'video/mp4', ext: 'mp4', thumb: await videoThumb(blob, duration) };
+      const blob = await shrinkFast(M, input, video, audio, { ...shape, fps, onProgress, item, whole });
+      if (blob) return { ...about, blob, type: 'video/mp4', ext: 'mp4', thumb: whole ? null : await videoThumb(blob, duration) };
     }
     const channels = audio ? Math.min(2, await audio.getNumberOfChannels()) : 0;
     const output = new M.Output({ format: webm ? new M.WebMOutputFormat() : new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
     const run = await M.Conversion.init({
       input, output, showWarnings: false, ...(length && { trim: { start, end: Math.min(duration, start + length) } }),
-      video: { width: shape.width, height: shape.height, fit: 'fill', bitrate, codec, forceTranscode: true, ...(fps > 32 && { frameRate: fps / 2 }), ...(chip && { hardwareAcceleration: 'prefer-hardware' }) },
+      video: { width: shape.width, height: shape.height, fit: 'fill', bitrate, codec, forceTranscode: true, ...(fps > 32 && !whole && { frameRate: fps / 2 }), ...(chip && { hardwareAcceleration: 'prefer-hardware' }) },
       audio: (t) => (t !== audio ? { discard: true } : { codec: webm ? 'opus' : 'aac', bitrate: 96_000, numberOfChannels: channels, forceTranscode: true }),
     });
     if (!run.isValid || run.discardedTracks.some((d) => d.track === video || d.track === audio)) return null;
@@ -239,9 +239,11 @@ export async function lighter(file, { short, bitrate, sound: wantSound, start = 
     if (item) item.stop = () => run.cancel();
     await run.execute();
     const type = webm ? 'video/webm' : 'video/mp4';
-    return { ...about, blob: new Blob([output.target.buffer], { type }), type, ext: webm ? 'webm' : 'mp4', thumb: await videoThumb(new Blob([output.target.buffer], { type }), duration) };
+    return { ...about, blob: new Blob([output.target.buffer], { type }), type, ext: webm ? 'webm' : 'mp4', thumb: whole ? null : await videoThumb(new Blob([output.target.buffer], { type }), duration) };
   } catch (e) { if (item && item.state !== 'uploading') throw e; return null; } finally { input.dispose?.(); }
 }
+// A smaller copy to download: every picture is kept, with its sound.
+export const smaller = (file, o) => lighter(file, { ...o, sound: true, whole: true });
 // Three seconds from a quarter of the way in, small and silent, for playing on a card.
 export const preview = (file, duration) => (duration > 0 ? lighter(file, { short: 270, bitrate: 420_000, start: Math.max(0, Math.min(duration * 0.25, duration - 3)), length: 3 }) : null);
 
