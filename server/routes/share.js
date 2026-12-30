@@ -14,6 +14,7 @@ export function shareRoutes({ db, model, config }) {
     const s = db.get('SELECT * FROM shares WHERE token = ?', token);
     if (!s || (s.expires_at && s.expires_at < Date.now())) throw missing('This review link has expired or been turned off. Ask the person who sent it for a new one.');
     if (s.asset_id) model.asset(s.asset_id); else if (s.folder_id) model.folder(s.folder_id); else model.project(s.project_id);
+    if (JSON.parse(model.project(s.project_id).extra).restricted) throw missing('This review is paused for now. Ask the person who sent it.');
     req.share = s;
     req.client = /^[\w-]{20,40}$/.test(cookies(req).cid || '') ? cookies(req).cid : null;
     next();

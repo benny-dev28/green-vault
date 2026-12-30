@@ -111,8 +111,8 @@ async function ownerOf(id: string) {
   if (who) people.set(id, { at: Date.now(), who });
   return who;
 }
-async function tellOwner(owner: string, file: any, name: string, did: string, quote: string) {
-  if (!mailReady()) return;
+async function tellOwner(owner: string, muted: boolean, file: any, name: string, did: string, quote: string) {
+  if (muted || !mailReady()) return;
   const who = await call(`/auth/v1/admin/users/${owner}`); // read fresh, so turning alerts off works at once
   if (!who?.email || who.user_metadata?.mail_off || !(await rpc('review_allow', { key: `mail:owner:${owner}`, most: 40, seconds: 3600 }))) return;
   await sendMail({
@@ -158,6 +158,7 @@ async function answer(req: any, ip: string) {
   const inProject = `&data->>project_id=eq.${share.project_id}`;
   const [project, folderRows, fileRows] = await Promise.all([one(owner, 'projects', share.project_id), list(owner, 'folders', inProject), share.asset_id ? list(owner, 'files', `&id=eq.${share.asset_id}`) : list(owner, 'files', inProject)]);
   if (!project || project.deleted_at) throw off;
+  if (project.restricted) throw new Stop(404, 'This review is paused for now. Ask the person who sent it.');
   const folders = new Map(folderRows.map((f) => [f.id, f]));
   const chain = (id: any) => { const out: any[] = []; while (id && out.length < 60) { const f = folders.get(id); if (!f) break; out.push(f); id = f.parent_id; } return out; };
   const reach = (up: any) => { const c = chain(up); return !c.some((f) => f.deleted_at) && (!up || c[0]?.id === up) && (!share.folder_id || c.some((f) => f.id === share.folder_id)); };
@@ -235,7 +236,7 @@ async function answer(req: any, ip: string) {
     const now = await one(owner, 'decisions', f.id);
     if (!now || now.version !== last(f).id || now.status !== body.status) {
       await save(owner, 'decisions', f.id, { status: body.status, version: last(f).id, by: null, author: name, at: Date.now() });
-      later(tellOwner(owner, f, name, body.status === 'approved' ? 'approved' : 'asked for changes to', ''));
+      later(tellOwner(owner, !!project.muted, f, name, body.status === 'approved' ? 'approved' : 'asked for changes to', ''));
     }
     return { ok: true };
   }
@@ -263,7 +264,7 @@ async function answer(req: any, ip: string) {
         version_id: v.id, parent_id: parent?.id ?? null, by: null, guest: me, ...(meToo && { account: meToo }), share_id: share.id, author: name, ...(email && { email }), body: text,
         t: !parent && Number.isFinite(body.t) && body.t >= 0 ? body.t : null, drawing: parent ? null : drawing(body.drawing), resolved: false, created_at: Date.now(),
       });
-      later(tellOwner(owner, f, name, parent ? 'replied on' : 'commented on', text.slice(0, 1500)));
+      later(tellOwner(owner, !!project.muted, f, name, parent ? 'replied on' : 'commented on', text.slice(0, 1500)));
       return { ok: true };
     }
   }

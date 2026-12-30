@@ -84,6 +84,7 @@ const P = {
   file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
   audio: '<path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/>',
   up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', down: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5h2"/>', archive: '<path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/>', day: '<path d="M5 6h14v14H5zM5 10.5h14M9 3.5V7M15 3.5V7"/>', image: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4.5 16.5l4.5-4 3.5 3 3-2.5 4 3.5M15.5 9.5h.01"/>', move: '<path d="M4 12h15M13 6l6 6-6 6"/>',
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v5"/>',
   link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>',
@@ -109,11 +110,11 @@ export function Toasts() {
 }
 
 // ---- dialogs and menus
-export function Dialog({ title, onClose, children }) {
+export function Dialog({ title, onClose, children, cls = '', hold }) {
   const ref = useRef();
   useEffect(() => { ref.current.showModal(); }, []);
-  return html`<dialog ref=${ref} class="dialog" aria-label=${title} onCancel=${(e) => { e.preventDefault(); onClose(); }}
-    onMouseDown=${(e) => { if (e.target === ref.current) onClose(); }}>
+  return html`<dialog ref=${ref} class="dialog ${cls}" aria-label=${title} onCancel=${(e) => { e.preventDefault(); onClose(); }}
+    onMouseDown=${(e) => { if (e.target === ref.current && !hold) onClose(); }}>
     <div class="dialog-in"><header><h2>${title}</h2><button class="icon-btn" aria-label="Close" onClick=${onClose}><${Icon} i="x" /></button></header>${children}</div>
   </dialog>`;
 }
@@ -143,8 +144,11 @@ function place(el) {
   const by = el.parentElement.getBoundingClientRect(), left = by.right - el.offsetWidth, tall = el.offsetHeight + 8;
   const floor = Math.min(innerHeight, ...[...document.querySelectorAll('.tray, .side')].map((x) => x.getBoundingClientRect()).filter((r) => r.top > by.bottom && r.left < by.right && r.right > left).map((r) => r.top));
   if (by.bottom + tall > floor && by.top > tall) el.classList.add('above');
+  if (left < 8) el.style.right = `${Math.round(left - 8)}px`; // near the left edge, slide it back onto the screen
 }
-export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn' }) {
+// An item is a button. With `icon` it gets one, `line` draws a rule above it, and `flip` makes it a switch
+// that leaves the menu open.
+export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn', head }) {
   const [open, set] = useState(false), ref = useRef();
   useEffect(() => {
     if (!open) return;
@@ -154,7 +158,7 @@ export function Menu({ label, icon = 'more', children, items, cls = 'icon-btn' }
   }, [open]);
   return html`<div class="menu" ref=${ref}>
     <button class=${cls} aria-label=${label} aria-expanded=${open} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); set(!open); }}>${children || html`<${Icon} i=${icon} />`}</button>
-    ${open && html`<div class="menu-list" ref=${place}>${items.filter(Boolean).map((it) => html`<button class=${it.danger ? 'danger' : ''} onClick=${(e) => { e.stopPropagation(); set(false); it.run(); }}>${it.label}${it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
+    ${open && html`<div class="menu-list" ref=${place}>${head && html`<p class="menu-head">${head}</p>`}${items.filter(Boolean).map((it) => html`${it.line && html`<hr />`}<button class=${it.danger ? 'danger' : ''} role=${it.flip ? 'switch' : undefined} aria-checked=${it.flip ? !!it.on : undefined} onClick=${(e) => { e.stopPropagation(); if (!it.flip) set(false); it.run(); }}>${it.icon && html`<${Icon} i=${it.icon} size="17" />`}<span>${it.label}</span>${it.flip ? html`<i class="flip"></i>` : it.on && html`<${Icon} i="check" size="16" />`}</button>`)}</div>`}
   </div>`;
 }
 
@@ -206,6 +210,12 @@ export function AssetCard({ a, base, href, menu, drag, note }) {
       <p>${a.status === 'review' ? html`<span class="note-line">${note ?? bytes(v.size)}</span>` : html`<${Status} s=${a.status} />`}${a.comments > 0 && html`<span class="count" title="Open comments"><${Icon} i="comment" size="15" />${a.comments}</span>`}</p></div>
   </article>`;
 }
+// "Due tomorrow" and so on. `soon` is true from three days before.
+export function dueText(due) {
+  const day = (t) => new Date(new Date(t).toDateString()), n = Math.round((day(due) - day(Date.now())) / 86_400_000);
+  const text = n < -1 ? `${-n} days late` : n === -1 ? 'Due yesterday' : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : n <= 7 ? `Due in ${n} days` : `Due ${new Date(due).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(new Date(due).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })}`;
+  return { text, soon: n <= 3 };
+}
 // Cover art for projects and folders: [file, name, the shade behind the title].
 export const COVERS = [['glass', 'Glass folder', '#07382a'], ['photos', 'Photos', '#0b4a2c'], ['play', 'Play', '#0a1a13'], ['silk', 'Golden silk', '#6b4606']];
 const coverFile = (name) => new URL(`../covers/${name}.webp`, import.meta.url).href;
@@ -231,11 +241,9 @@ const MOVING = {
   silk: () => [0, 1, 2, 3, 4].map((n) => layer(`silk-${n}`, `s${n}`)),
 };
 export const Art = ({ look, still, id = '' }) => html`<img class="cover-pic" src=${coverFile(COVERS[look][0])} alt="" draggable=${false} />${!still && html`<span class="scene ${COVERS[look][0]}" aria-hidden="true" style=${{ '--late': `${-(mix(id) % 30)}s` }}>${MOVING[COVERS[look][0]]()}</span>`}`;
-export function Tile({ id, look, picture, name, sub, foot, href, chips, menu, cls = '', drop }) {
-  return html`<article class="card tile ${cls}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${name} />
-    <div class="cover" style=${{ '--shade': picture ? '#06120e' : COVERS[look][2] }}>${picture ? html`<img class="cover-pic" src=${picture} alt="" loading="lazy" />` : html`<${Art} id=${id} look=${look} />`}
+export const Cover = ({ id, look, picture, name, sub, chips }) => html`<div class="cover" style=${{ '--shade': picture ? '#06120e' : COVERS[look][2] }}>${picture ? html`<img class="cover-pic" src=${picture} alt="" loading="lazy" />` : html`<${Art} id=${id} look=${look} />`}
       ${chips?.length > 0 && html`<span class="chips">${chips.map(([icon, label]) => html`<span title=${label}><${Icon} i=${icon} size="14" /></span>`)}</span>`}
-      <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>
-    <div class="tile-foot"><span>${foot}</span>${menu}</div></article>`;
-}
+      <div class="cover-text"><h3 title=${name}>${name}</h3><p>${sub}</p></div></div>`;
+export const Tile = ({ foot, href, menu, cls = '', drop, ...cover }) => html`<article class="card tile ${cls}" ...${drop}><${Link} href=${href} class="card-link" aria-label=${cover.name} />
+    <${Cover} ...${cover} /><div class="tile-foot"><span>${foot}</span>${menu}</div></article>`;
 export const FolderCard = ({ f, look, href, menu, drop }) => html`<${Tile} cls="folder" id=${f.id} look=${look} name=${f.name} sub=${plural(f.items, 'item')} foot=${f.updated_at ? `Updated ${ago(f.updated_at)}` : 'Folder'} chips=${[['folder', 'Folder']]} ...${{ href, menu, drop }} />`;

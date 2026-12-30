@@ -101,6 +101,19 @@ async function people(ids) {
   const ps = await user?.profiles?.([...new Set(ids.filter(Boolean))]).catch(() => null);
   return (id) => (id && id === uid ? ps?.[id]?.name || 'You' : ps?.[id]?.name || 'Someone');
 }
+// What Project settings can change. Anything not sent stays as it is.
+function projectFields(b) {
+  const o = {};
+  if (b.name !== undefined) o.name = title(b.name, 'The project name');
+  for (const k of ['pinned', 'muted', 'inactive', 'restricted']) if (b[k] !== undefined) o[k] = !!b[k];
+  if (b.look !== undefined) o.look = /^(picture|art|glass|photos|play|silk)$/.test(b.look) ? b.look : null;
+  if (b.art !== undefined) { if (b.art && (b.art.length > 65_000 || !/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.art))) throw oops("That picture can't be used as a cover."); o.art = b.art || null; }
+  if (b.note !== undefined) o.note = String(b.note ?? '').trim().slice(0, 600);
+  if (b.due !== undefined) o.due = Number.isSafeInteger(b.due) ? b.due : null;
+  if (b.links !== undefined) o.links = b.links ? { comments: !!b.links.comments, approve: !!b.links.approve, download: !!b.links.download } : null;
+  return o;
+}
+const projectInfo = (p) => ({ id: p.id, name: p.name, note: p.note || '', due: p.due ?? null, restricted: !!p.restricted, links: p.links ?? null });
 const place = (projectId, folderId) => { project(projectId); if (!folderId) return null; if (folder(folderId).project_id !== projectId) throw oops('That folder belongs to another project.'); return folderId; };
 const addFolder = (project_id, parent_id, name) => save('folders', { id: newId(), project_id, parent_id, name: title(name, 'The folder name'), created_at: Date.now(), deleted_at: null });
 
@@ -132,7 +145,7 @@ function events() {
   const seen = mem.mine.get('seen')?.at ?? 0, out = [];
   for (const f of mem.files.values()) {
     if (!alive(f, f.folder_id)) continue;
-    const add = (type, by, at, detail, author) => { if (by !== uid) out.push({ type, by, author, asset_id: f.id, asset: f.name, version: versionJson(latest(f)), project: mem.projects.get(f.project_id).name, detail, created_at: at, unseen: at > seen }); };
+    const add = (type, by, at, detail, author) => { if (by !== uid) out.push({ type, by, author, asset_id: f.id, asset: f.name, version: versionJson(latest(f)), project: mem.projects.get(f.project_id).name, detail, created_at: at, unseen: at > seen && !mem.projects.get(f.project_id).muted }); };
     const ids = f.versions.map((v) => v.id);
     for (const c of mem.comments.values()) if (ids.includes(c.version_id)) add('comment', c.by, c.created_at, c.body.slice(0, 200), c.author);
     const d = mem.decisions.get(f.id);
@@ -181,15 +194,23 @@ const routes = [
   }],
   ['GET /projects', () => ({ projects: all('projects', (p) => !p.deleted_at).sort((a, b) => b.created_at - a.created_at).map((p) => {
     const fs = all('files', (f) => f.project_id === p.id && alive(f, f.folder_id)).sort((a, b) => b.updated_at - a.updated_at);
-    return { id: p.id, name: p.name, created_at: p.created_at, pinned: !!p.pinned, look: p.look ?? null, updated_at: Math.max(p.created_at, ...fs.map((f) => f.updated_at)), shared: all('shares', (s) => s.project_id === p.id && !(s.expires_at < Date.now() && s.expires_at)).length > 0, files: fs.length, bytes: fs.reduce((s, f) => s + size(f), 0), cover: fs.map(latest).find((v) => v.thumb)?.thumb ?? null };
+    return { ...projectInfo(p), created_at: p.created_at, pinned: !!p.pinned, muted: !!p.muted, inactive: !!p.inactive, look: p.look ?? null, art: p.art ?? null, live: all('shares', (s) => s.project_id === p.id && !(s.expires_at && s.expires_at < Date.now())).length, updated_at: Math.max(p.created_at, ...fs.map((f) => f.updated_at)), files: fs.length, bytes: fs.reduce((s, f) => s + size(f), 0), cover: fs.map(latest).find((v) => v.thumb)?.thumb ?? null };
   }) })],
   ['POST /projects', (_, b) => { editor(); return save('projects', { id: newId(), name: title(b.name, 'The project name'), created_at: Date.now(), deleted_at: null }); }],
-  ['PATCH /projects/:', ([id], b) => { editor(); project(id); return patch('projects', id, { ...(b.name !== undefined && { name: title(b.name, 'The project name') }), ...(b.pinned !== undefined && { pinned: !!b.pinned }), ...(b.look !== undefined && { look: /^(picture|glass|photos|play|silk)$/.test(b.look) ? b.look : null }) }); }],
+  ['PATCH /projects/:', ([id], b) => { editor(); project(id); return patch('projects', id, projectFields(b)); }],
+  // A copy starts with the same folders and settings, and no files.
+  ['POST /projects/:/copy', async ([id]) => {
+    editor();
+    const { id: _, ...p } = project(id), made = await save('projects', { ...p, id: newId(), name: `${p.name} copy`.slice(0, 200), pinned: false, inactive: false, due: null, created_at: Date.now(), deleted_at: null });
+    const copy = async (from, to) => { for (const f of all('folders', (x) => x.project_id === id && (x.parent_id ?? null) === from && !x.deleted_at)) await copy(f.id, (await addFolder(made.id, to, f.name)).id); };
+    await copy(null, null);
+    return { id: made.id, name: made.name };
+  }],
   ['GET /projects/:/contents', ([id], _, q) => {
     const p = project(id), at = q.get('folder') || null;
     if (at && folder(at).project_id !== id) throw oops('Not found', 404);
     return {
-      project: { id: p.id, name: p.name }, crumbs: crumbs(at),
+      project: projectInfo(p), crumbs: crumbs(at),
       folders: all('folders', (f) => f.project_id === id && (f.parent_id ?? null) === at && !f.deleted_at).sort(byName)
         .map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id, updated_at: Math.max(f.created_at, ...inside(id, f.id).map((x) => x.updated_at)), items: inside(id, f.id).length + all('folders', (x) => x.parent_id === f.id && !x.deleted_at).length })),
       assets: inside(id, at).map(card),
@@ -212,7 +233,7 @@ const routes = [
   }],
   ['GET /assets/:', ([id]) => {
     const f = file(id);
-    return { ...card(f), project: { id: f.project_id, name: project(f.project_id).name }, crumbs: crumbs(f.folder_id), versions: [...f.versions].reverse().map(versionJson), siblings: inside(f.project_id, f.folder_id ?? null).map((x) => x.id) };
+    return { ...card(f), project: projectInfo(project(f.project_id)), crumbs: crumbs(f.folder_id), versions: [...f.versions].reverse().map(versionJson), siblings: inside(f.project_id, f.folder_id ?? null).map((x) => x.id) };
   }],
   ['PATCH /assets/:', async ([id], b) => {
     const f = file(id);
@@ -240,7 +261,8 @@ const routes = [
     const cid = newId();
     await save(secret ? 'mine' : 'comments', { id: cid, version_id: id, parent_id: parent?.id ?? null, by: uid, body, t: parent ? null : b.t ?? null, drawing, resolved: false, created_at: Date.now() });
     // Tell a client their comment was answered, if they left an email address.
-    if (parent && !secret && account?.mail && notes(id).some((c) => c.email && (c.id === parent.id || c.parent_id === parent.id))) {
+    const at = [...mem.files.values()].find((f) => f.versions.some((v) => v.id === id));
+    if (parent && !secret && account?.mail && !mem.projects.get(at?.project_id)?.restricted && notes(id).some((c) => c.email && (c.id === parent.id || c.parent_id === parent.id))) {
       account.mail('reply', { comment: cid }).then((r) => { if (r.sent) dispatchEvent(new CustomEvent('say', { detail: `${parent.author || 'Your client'} was emailed about your reply` })); }, () => {});
     }
   }],
@@ -254,12 +276,14 @@ const routes = [
     for (const k of kids) await drop(name, k.id);
     await drop(name, id);
   }],
-  ['GET /shares', () => ({ shares: all('shares', (s) => mem.projects.has(s.project_id) && !mem.projects.get(s.project_id).deleted_at).sort((a, b) => b.created_at - a.created_at).map((s) => ({ ...shareJson(s), project: mem.projects.get(s.project_id).name })) })],
+  ['GET /shares', () => ({ shares: all('shares', (s) => mem.projects.has(s.project_id) && !mem.projects.get(s.project_id).deleted_at).sort((a, b) => b.created_at - a.created_at).map((s) => ({ ...shareJson(s), project: mem.projects.get(s.project_id).name, paused: !!mem.projects.get(s.project_id).restricted })) })],
   ['POST /shares', async (_, b) => {
     editor();
     const a = b.asset_id ? file(b.asset_id) : null, f = !a && b.folder_id ? folder(b.folder_id) : null, p = project(a?.project_id ?? f?.project_id ?? b.project_id);
+    if (!a && !f) throw oops("A whole project can't be shared. Share a folder or a file inside it.");
+    if (p.restricted) throw oops('This project is private. Turn that off in Project settings to share from it.');
     return shareJson(await save('shares', {
-      id: newId(), token: newId() + newId(), title: a?.name ?? f?.name ?? p.name, project_id: p.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
+      id: newId(), token: newId() + newId(), title: (a ?? f).name, project_id: p.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
       pw: null, expires_at: null, allow_download: false, allow_comments: true, allow_approve: true, created_at: Date.now(), ...(await shareFields(b)),
     }));
   }],

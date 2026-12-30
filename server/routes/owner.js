@@ -36,7 +36,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   r.get('/me', (_req, res) => {
     const u = db.get('SELECT coalesce(sum(size + extra_size), 0) bytes, count(*) files FROM versions');
     const seen = Number(db.kv('activity_seen') || 0);
-    res.json({ edit: true, write: true, name: model.ownerName(), storage: storage.type, used: u.bytes, files: u.files, unseen: db.get('SELECT count(*) c FROM events WHERE id > ?', seen).c });
+    res.json({ edit: true, write: true, name: model.ownerName(), storage: storage.type, used: u.bytes, files: u.files, unseen: db.get("SELECT count(*) c FROM events e JOIN projects p ON p.id = e.project_id WHERE e.id > ? AND coalesce(json_extract(p.extra, '$.muted'), 0) = 0", seen).c });
   });
 
   r.get('/activity', (_req, res) => {
@@ -64,12 +64,23 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
     });
   });
 
-  // Projects
+  // Projects. Settings that are never searched on live together in one column.
+  const extra = (p) => JSON.parse(p.extra);
+  const projectInfo = (p) => { const x = extra(p); return { id: p.id, name: p.name, note: x.note || '', due: x.due ?? null, restricted: !!x.restricted, links: x.links ?? null }; };
+  const projectExtra = (b) => {
+    const o = {};
+    for (const k of ['muted', 'inactive', 'restricted']) if (b[k] !== undefined) o[k] = !!b[k];
+    if (b.art !== undefined) { if (b.art && (b.art.length > 65_000 || !/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.art))) throw bad("That picture can't be used as a cover."); o.art = b.art || null; }
+    if (b.note !== undefined) o.note = String(b.note ?? '').trim().slice(0, 600);
+    if (b.due !== undefined) o.due = Number.isSafeInteger(b.due) ? b.due : null;
+    if (b.links !== undefined) o.links = b.links ? { comments: !!b.links.comments, approve: !!b.links.approve, download: !!b.links.download } : null;
+    return o;
+  };
   r.get('/projects', (_req, res) => {
     res.json({ projects: db.all('SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY created_at DESC').map((p) => ({
-      id: p.id, name: p.name, created_at: p.created_at, pinned: !!p.pinned, look: p.look,
+      ...projectInfo(p), created_at: p.created_at, pinned: !!p.pinned, muted: !!extra(p).muted, inactive: !!extra(p).inactive, look: p.look, art: extra(p).art ?? null,
       updated_at: Math.max(p.created_at, db.get('SELECT max(updated_at) t FROM assets WHERE project_id = ? AND deleted_at IS NULL', p.id).t ?? 0),
-      shared: db.get('SELECT count(*) c FROM shares WHERE project_id = ? AND (expires_at IS NULL OR expires_at > ?)', p.id, Date.now()).c > 0,
+      live: db.get('SELECT count(*) c FROM shares WHERE project_id = ? AND (expires_at IS NULL OR expires_at > ?)', p.id, Date.now()).c,
       ...db.get('SELECT count(DISTINCT a.id) files, coalesce(sum(v.size + v.extra_size), 0) bytes FROM assets a JOIN versions v ON v.asset_id = a.id WHERE a.project_id = ? AND a.deleted_at IS NULL', p.id),
       cover: db.get('SELECT v.id FROM versions v JOIN assets a ON a.id = v.asset_id WHERE a.project_id = ? AND a.deleted_at IS NULL AND v.thumb_key IS NOT NULL ORDER BY v.created_at DESC LIMIT 1', p.id)?.id ?? null,
     })) });
@@ -81,14 +92,25 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
     const p = model.project(req.params.id);
     if (req.body.name !== undefined) db.run('UPDATE projects SET name = ? WHERE id = ?', text(req.body.name, 'The project name'), p.id);
     if (req.body.pinned !== undefined) db.run('UPDATE projects SET pinned = ? WHERE id = ?', req.body.pinned ? 1 : 0, p.id);
-    if (req.body.look !== undefined) db.run('UPDATE projects SET look = ? WHERE id = ?', /^(picture|glass|photos|play|silk)$/.test(req.body.look) ? req.body.look : null, p.id);
+    if (req.body.look !== undefined) db.run('UPDATE projects SET look = ? WHERE id = ?', /^(picture|art|glass|photos|play|silk)$/.test(req.body.look) ? req.body.look : null, p.id);
+    db.run('UPDATE projects SET extra = ? WHERE id = ?', JSON.stringify({ ...extra(p), ...projectExtra(req.body) }), p.id);
     res.json({ ok: true });
+  });
+  // A copy starts with the same folders and settings, and no files.
+  r.post('/projects/:id/copy', (req, res) => {
+    const p = model.project(req.params.id), id = newId(), name = `${p.name} copy`.slice(0, 200);
+    db.tx(() => {
+      db.insert('projects', { id, name, created_at: Date.now(), deleted_at: null, look: p.look, extra: JSON.stringify({ ...extra(p), inactive: false, due: null }) });
+      const copy = (from, to) => { for (const f of db.all('SELECT * FROM folders WHERE project_id = ? AND parent_id IS ? AND deleted_at IS NULL', p.id, from)) { const made = newId(); db.insert('folders', { ...f, id: made, project_id: id, parent_id: to, created_at: Date.now() }); copy(f.id, made); } };
+      copy(null, null);
+    });
+    res.json({ id, name });
   });
   r.get('/projects/:id/contents', (req, res) => {
     const p = model.project(req.params.id);
     const f = req.query.folder ? model.folder(String(req.query.folder)) : null;
     if (f && f.project_id !== p.id) throw missing();
-    res.json({ project: { id: p.id, name: p.name }, crumbs: f ? model.folderChain(f.id).reverse().map(({ id, name }) => ({ id, name })) : [], ...model.contents(p.id, f?.id ?? null) });
+    res.json({ project: projectInfo(p), crumbs: f ? model.folderChain(f.id).reverse().map(({ id, name }) => ({ id, name })) : [], ...model.contents(p.id, f?.id ?? null) });
   });
   r.get('/projects/:id/tree', (req, res) => {
     model.project(req.params.id);
@@ -135,7 +157,7 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
   r.get('/assets/:id', (req, res) => {
     const a = model.asset(req.params.id);
     res.json({
-      ...model.assetCard(a), project: { id: a.project_id, name: model.project(a.project_id).name },
+      ...model.assetCard(a), project: projectInfo(model.project(a.project_id)),
       crumbs: model.folderChain(a.folder_id).reverse().map(({ id, name }) => ({ id, name })),
       versions: db.all('SELECT * FROM versions WHERE asset_id = ? ORDER BY n DESC', a.id).map(model.versionJson),
       siblings: db.all('SELECT id FROM assets WHERE project_id = ? AND folder_id IS ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE', a.project_id, a.folder_id).map((x) => x.id),
@@ -263,14 +285,16 @@ export function ownerRoutes({ db, storage, model, worker, config }) {
     return o;
   };
   r.get('/shares', (_req, res) => {
-    res.json({ shares: db.all('SELECT s.*, p.name project FROM shares s JOIN projects p ON p.id = s.project_id WHERE p.deleted_at IS NULL ORDER BY s.created_at DESC').map((s) => ({ ...shareJson(s), project: s.project })) });
+    res.json({ shares: db.all('SELECT s.*, p.name project, p.extra FROM shares s JOIN projects p ON p.id = s.project_id WHERE p.deleted_at IS NULL ORDER BY s.created_at DESC').map((s) => ({ ...shareJson(s), project: s.project, paused: !!JSON.parse(s.extra).restricted })) });
   });
   r.post('/shares', (req, res) => {
     const b = req.body;
     const a = b.asset_id ? model.asset(b.asset_id) : null, f = !a && b.folder_id ? model.folder(b.folder_id) : null;
     const project = model.project(a?.project_id ?? f?.project_id ?? b.project_id);
+    if (!a && !f) throw bad("A whole project can't be shared. Share a folder or a file inside it.");
+    if (extra(project).restricted) throw bad('This project is private. Turn that off in Project settings to share from it.');
     res.json(shareJson(db.insert('shares', {
-      id: newId(), token: newId(18), title: a?.name ?? f?.name ?? project.name, project_id: project.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
+      id: newId(), token: newId(18), title: (a ?? f).name, project_id: project.id, folder_id: f?.id ?? null, asset_id: a?.id ?? null,
       password_hash: null, expires_at: null, allow_download: 0, allow_comments: 1, allow_approve: 1, views: 0, last_viewed_at: null, created_at: Date.now(), ...shareFields(b),
     })));
   });

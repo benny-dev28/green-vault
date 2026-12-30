@@ -81,6 +81,17 @@ test('projects, nested folders and moves', async () => {
   assert.equal(before.pinned, false); assert.equal(before.look, null);
   await owner('PATCH', `/api/projects/${project.id}`, { pinned: true, look: 'silk' });
   assert.deepEqual([(await seen()).pinned, (await seen()).look, (await seen()).name], [true, 'silk', before.name]);
+  // Whole projects are never shared; a private project pauses its links; a copy brings folders and settings, not files.
+  assert.equal((await owner('POST', '/api/shares', { project_id: project.id })).status, 400);
+  assert.equal((await owner('PATCH', `/api/projects/${project.id}`, { art: 'data:text/html;base64,AAAA' })).status, 400);
+  const due = Date.now() + 5e8;
+  await owner('PATCH', `/api/projects/${project.id}`, { note: ' For Mara ', due, links: { download: true }, muted: true });
+  assert.deepEqual([(await seen()).note, (await seen()).due, (await seen()).links, (await seen()).muted], ['For Mara', due, { comments: false, approve: false, download: true }, true]);
+  const made = (await owner('POST', `/api/projects/${project.id}/copy`)).json, copied = (await owner('GET', `/api/projects/${made.id}/contents`)).json;
+  assert.equal(copied.project.note, 'For Mara'); assert.equal(copied.project.due, null); assert.ok(copied.folders.length > 0);
+  assert.equal((await owner('GET', '/api/projects')).json.projects.find((p) => p.id === made.id).files, 0);
+  await owner('POST', `/api/trash/project/${made.id}`); await owner('DELETE', `/api/trash/project/${made.id}`);
+  await owner('PATCH', `/api/projects/${project.id}`, { muted: false, links: null, note: '', due: null });
   await owner('PATCH', `/api/projects/${project.id}`, { pinned: false, look: '<b>' });
   assert.deepEqual([(await seen()).pinned, (await seen()).look], [false, null]);
   assert.equal((await owner('GET', `/api/projects/${project.id}/contents`)).json.folders[0].items, 1);
@@ -161,6 +172,12 @@ test('a client link reaches only what was shared', async () => {
   assert.equal((await guest('POST', `${b}/assets/${clip}/decision`, { status: 'approved', name: 'Mara' })).status, 200);
   assert.equal((await owner('GET', `/api/assets/${clip}`)).json.status, 'approved');
   assert.equal((await owner('GET', '/api/me')).json.unseen, 2);
+  const set = (b) => owner('PATCH', `/api/projects/${project.id}`, b);
+  await set({ muted: true }); assert.equal((await owner('GET', '/api/me')).json.unseen, 0, 'a muted project stays quiet'); await set({ muted: false });
+  await set({ restricted: true });
+  for (const at of ['', '/contents', `/assets/${clip}`]) assert.equal((await guest('GET', b + at)).status, 404, 'a private project closes its links');
+  assert.equal((await owner('POST', '/api/shares', { asset_id: clip })).status, 400);
+  await set({ restricted: false }); assert.equal((await guest('GET', `${b}/contents`)).status, 200, 'and opens them again');
 
   await owner('PATCH', `/api/shares/${share.id}`, { password: 'changed' });
   assert.equal((await guest('GET', `${b}/contents`)).status, 401, 'changing the password locks people out');

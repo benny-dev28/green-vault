@@ -23,7 +23,7 @@ export function Sidebar({ path, me, newProject, search, pick }) {
       ${item('/settings', 'gear', 'Settings', kind === 'settings')}
     </nav>
     <div class="side-projects"><header><h2>Projects</h2>${me.edit && html`<button class="icon-btn" aria-label="New project" onClick=${newProject}><${Icon} i="plus" size="18" /></button>`}</header>
-      <nav>${data?.projects.map((p) => html`<${Link} key=${p.id} href="/p/${p.id}" class="side-item" title=${p.name} aria-current=${kind === 'p' && id === p.id ? 'page' : undefined}><${Badge} name=${p.name} id=${p.id} /><span>${p.name}</span><//>`)}
+      <nav>${data?.projects.filter((p) => !p.inactive).map((p) => html`<${Link} key=${p.id} href="/p/${p.id}" class="side-item" title=${p.name} aria-current=${kind === 'p' && id === p.id ? 'page' : undefined}><${Badge} name=${p.name} id=${p.id} /><span>${p.name}</span><//>`)}
         ${data && !data.projects.length && html`<p class="muted">No projects yet</p>`}</nav></div>
     <div class="side-foot">
       ${me.edit && item('/trash', 'trash', 'Trash', kind === 'trash')}
