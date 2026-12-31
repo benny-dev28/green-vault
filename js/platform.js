@@ -2,6 +2,9 @@
 // It offers the same small set of tools claude.ai gives the hosted version, so the rest is shared.
 import { SUPABASE_URL, SUPABASE_KEY, GOOGLE_CLIENT_ID, REGION } from '../config.js';
 
+// Shown inside another site, the page could be used to trick people into clicking things, so it stays empty there.
+if (window.top !== window.self) { document.documentElement.replaceChildren(); throw new Error('Green Vault only opens in its own window.'); }
+
 export const claudeTags = false;
 export const limits = { file: 50 * 1024 ** 2, target: 44e6, art: 130_000, any: true, quick: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
 export const signedOut = 'Please log in.';
@@ -10,7 +13,10 @@ let room = { used: 0, max: 1e9, left: 1e9 }; // this account's share of the stor
 // Supabase's direct address for files, which is quicker for large uploads. If it can't be reached, the usual one is used.
 let STORAGE = SUPABASE_URL.replace(/^https:\/\/([a-z0-9]+)\.supabase\.co$/, 'https://$1.storage.supabase.co');
 
-const recovering = /type=recovery/.test(location.hash);
+// The link from a "choose a new password" email. It leaves the address bar at once, so it isn't kept in the history.
+let secret = /^#reset-([a-f0-9]{64})$/.exec(location.hash)?.[1] ?? null;
+if (secret) history.replaceState(null, '', location.pathname);
+addEventListener('hashchange', () => { if (/^#reset-[a-f0-9]{64}$/.test(location.hash)) location.reload(); });
 const sb = globalThis.supabase.createClient(SUPABASE_URL || 'https://not-set-up.invalid', SUPABASE_KEY || 'none', { auth: { flowType: 'implicit', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 const work = (name) => `${SUPABASE_URL}/functions/v1/${name}${REGION ? `?forceFunctionRegion=${REGION}` : ''}`;
 const session = async () => (await sb.auth.getSession()).data.session;
@@ -22,11 +28,11 @@ sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') { forget().fi
 
 // ---- accounts
 export const account = {
-  recovering,
-  holding: recovering, // logged in, but still choosing a password, so the vault stays shut
+  get resetting() { return !!secret; },
+  holding: !!secret, // still choosing a password, so the vault stays shut
   async isNew() { const { data, error } = await sb.rpc('vault_is_open'); if (error) throw say(OFFLINE); return data; },
-  async door(body, sorry) {
-    const r = await fetch(work('signup'), { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw say(OFFLINE); });
+  async door(body, sorry, token) {
+    const r = await fetch(work('signup'), { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) }).catch(() => { throw say(OFFLINE); });
     const b = await r.json().catch(() => ({}));
     if (!r.ok) throw say(b.error || sorry, r.status);
     return b;
@@ -43,9 +49,24 @@ export const account = {
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
     if (error) throw say(lost(error) ? OFFLINE : error.status === 429 ? 'Too many tries. Wait a few minutes, then try again.' : 'That email and password don\'t match.');
   },
+  // Long enough, and not one of the passwords thieves try first. Only the first 5 characters of its fingerprint are sent to
+  // the list of leaked passwords, so nobody learns the password. If the list can't be reached, that part is skipped.
+  async strong(password) {
+    if (password.length < 10) throw say('Use at least 10 characters for your password.');
+    const mark = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(password))), (n) => n.toString(16).padStart(2, '0')).join('').toUpperCase();
+    const list = await fetch(`https://api.pwnedpasswords.com/range/${mark.slice(0, 5)}`, { headers: { 'Add-Padding': 'true' }, referrerPolicy: 'no-referrer', credentials: 'omit', signal: AbortSignal.timeout(2500) }).then((r) => (r.ok ? r.text() : ''), () => '');
+    if (list.split('\n').some((l) => { const [rest, n] = l.trim().split(':'); return rest === mark.slice(5) && Number(n) > 0; })) throw say('This password is known from data leaks. Choose another one.');
+  },
+  // Things only someone who is logged in can ask for.
+  async mine(body) { return account.door(body, 'Something went wrong. Try again.', (await session())?.access_token); },
+  async changePassword({ current, password }) { await account.strong(password); await account.mine({ action: 'change', current, password }); await account.logIn({ email: await account.email(), password }); }, // the change ended every login, this one too
+  sendLink: () => account.mine({ action: 'link' }),
+  logOutOthers: () => account.mine({ action: 'others' }),
+  async reset(password) { const { email } = await account.door({ action: 'reset', secret, password }, 'Something went wrong. Try again.'); secret = null; await account.logIn({ email, password }); },
+  forgetLink() { secret = null; },
   async setPassword(password) {
     const { error } = await sb.auth.updateUser({ password });
-    if (error) throw say(error.code === 'same_password' ? 'Choose a password you haven\'t used here before.' : error.code === 'reauthentication_needed' ? 'Log out, log in again, then change your password.' : lost(error) ? OFFLINE : error.message);
+    if (error) throw say(error.code === 'same_password' ? 'Choose a password you haven\'t used here before.' : /proof of who/i.test(error.message) || error.code === 'unexpected_failure' ? 'That took too long. Ask for a new code.' : lost(error) ? OFFLINE : error.message);
   },
   // Wakes the sender up while someone is still typing.
   wake: () => { account.door({ action: 'status' }, '').catch(() => {}); },

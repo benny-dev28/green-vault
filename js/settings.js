@@ -120,10 +120,24 @@ function Rules() {
     <${Part} title="Links you already sent"><section class="panel"><div class="set"><span><b>Share links</b><small>See, edit or turn off links you sent to clients</small></span><${Link} href="/links" class="btn">Open links<//></div></section><//>`;
 }
 function Login({ me, signOut }) {
-  const [pw, setPw] = useState(''), [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
   if (!account) return html`<${Part}><section class="panel"><div class="set"><span><b>Sign out</b><small>You'll need your password to come back</small></span><button class="btn" onClick=${signOut}>Sign out</button></div></section><//>`;
-  const save = async (e) => { e.preventDefault(); setBusy(true); try { if (pw.length < 10) throw new Error('Use at least 10 characters for your password.'); await account.setPassword(pw); setPw(''); toast('Password changed'); } catch (x) { fail(x); } setBusy(false); };
+  const others = async () => { setBusy(true); try { await account.logOutOthers(); toast('Your other devices were logged out'); } catch (x) { fail(x); } setBusy(false); };
   return html`<${Part}><section class="panel"><div class="set"><span><b translate="no">${me.email}</b><small>The email you log in with</small></span><button class="btn" onClick=${signOut}>Log out</button></div>
-    <form class="set" onSubmit=${save}><label class="field" for="new-password">New password<input id="new-password" type="password" autocomplete="new-password" maxlength="72" value=${pw} onInput=${(e) => setPw(e.target.value)} /></label><button class="btn" disabled=${!pw || busy}>Change password</button></form></section><//>`;
+    <div class="set"><span><b>Password</b><small>You'll be asked for the one you have now</small></span><button class="btn" onClick=${() => setOpen(true)}>Change password</button></div>
+    <div class="set"><span><b>Other devices</b><small>Log out everywhere except here</small></span><button class="btn" disabled=${busy} onClick=${others}>Log out others</button></div></section>${open && html`<${ChangePassword} email=${me.email} onClose=${() => setOpen(false)} />`}<//>`;
+}
+// The current password first. Someone who forgot it gets a link by email instead.
+function ChangePassword({ email, onClose }) {
+  const [f, set] = useState({ current: '', password: '' }), [see, setSee] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [sent, setSent] = useState(false), first = useRef();
+  useEffect(() => { first.current?.focus(); }, []);
+  const run = (job) => async (e) => { e.preventDefault(); if (busy) return; setBusy(true); setErr(''); try { await job(); } catch (x) { setErr(x.message); } setBusy(false); };
+  const save = run(async () => { await account.changePassword(f); toast('Password changed. Your other devices were logged out.'); onClose(); }), link = run(async () => { await account.sendLink(); setSent(true); });
+  const field = (k, label, auto, hint) => html`<label class="field" for=${`pw-${k}`}>${label}<span class="with"><input id=${`pw-${k}`} ref=${k === 'current' ? first : undefined} type=${see ? 'text' : 'password'} autocomplete=${auto} maxlength="72" value=${f[k]} onInput=${(e) => set({ ...f, [k]: e.target.value })} />${k === 'password' && html`<button type="button" class="text" onClick=${() => setSee(!see)}>${see ? 'Hide' : 'Show'}</button>`}</span>${hint && html`<small>${hint}</small>`}</label>`;
+  if (sent) return html`<${Dialog} title="Check your email" onClose=${onClose}><p>We sent a link to <b translate="no">${email}</b></p><p class="muted">Open it to choose a new password. It works once, for 5 minutes. Check your spam folder too.</p>${err && html`<p class="error" role="alert">${err}</p>`}
+    <footer><button type="button" class="btn" disabled=${busy} onClick=${link}>Send it again</button><button type="button" class="btn primary" onClick=${onClose}>Done</button></footer><//>`;
+  return html`<${Dialog} title="Change password" onClose=${onClose} hold><form class="new-pass" onSubmit=${save}><input class="sr" type="text" autocomplete="username" value=${email} readonly tabindex="-1" aria-hidden="true" />
+    ${field('current', 'Current password', 'current-password')}<button type="button" class="text" disabled=${busy} onClick=${link}>Forgot your current password?</button>${field('password', 'New password', 'new-password', 'At least 10 characters')}
+    ${err && html`<p class="error" role="alert">${err}</p>`}<footer><button type="button" class="btn" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${busy || !f.current || !f.password}>${busy ? 'One moment…' : 'Save password'}</button></footer></form><//>`;
 }
 const PAGES = { branding: Branding, people: People, usage: Usage, storage: Storage, appearance: Appearance, playback: Playback, alerts: Alerts, app: App, shortcuts: Shortcuts, projects: Projects, rules: Rules, login: Login };
