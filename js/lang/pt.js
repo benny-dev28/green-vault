@@ -594,4 +594,7 @@ export default {"Home":"Início",
 "This link is too old or was already used. Ask for a new one.":"Este link expirou ou já foi usado. Peça um novo.",
 "Too many emails were sent. Wait an hour, then try again.":"Foram enviados demasiados emails. Espere uma hora e tente de novo.",
 "That took too long. Ask for a new code.":"Demorou demasiado. Peça um novo código.",
-"The password couldn't be saved. Try again.":"Não foi possível guardar a palavra-passe. Tente de novo."};
+"The password couldn't be saved. Try again.":"Não foi possível guardar a palavra-passe. Tente de novo.",
+"Any type of file and any length of video, as long as you have space.":"Qualquer tipo de ficheiro e vídeos de qualquer duração, enquanto tiver espaço.",
+"There isn't enough space for this file. It needs {x} and you have {t} left.":"Não há espaço para este ficheiro. Precisa de {x} e restam {t}.",
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"Não há espaço para este vídeo. Precisa de cerca de {x} e restam {t}. Esvazie o lixo."};

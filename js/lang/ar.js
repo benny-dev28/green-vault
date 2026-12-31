@@ -594,4 +594,7 @@ export default {"Home":"الرئيسية",
 "This link is too old or was already used. Ask for a new one.":"انتهت صلاحية هذا الرابط أو تم استخدامه. اطلب رابطًا جديدًا.",
 "Too many emails were sent. Wait an hour, then try again.":"تم إرسال رسائل كثيرة. انتظر ساعة ثم حاول مجددًا.",
 "That took too long. Ask for a new code.":"استغرق ذلك وقتًا طويلاً. اطلب رمزًا جديدًا.",
-"The password couldn't be saved. Try again.":"تعذر حفظ كلمة المرور. حاول مجددًا."};
+"The password couldn't be saved. Try again.":"تعذر حفظ كلمة المرور. حاول مجددًا.",
+"Any type of file and any length of video, as long as you have space.":"أي نوع من الملفات وأي طول للفيديو، ما دامت لديك مساحة.",
+"There isn't enough space for this file. It needs {x} and you have {t} left.":"لا توجد مساحة كافية لهذا الملف. يحتاج {x} والمتبقي {t}.",
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"لا توجد مساحة كافية لهذا الفيديو. يحتاج نحو {x} والمتبقي {t}. أفرغ سلة المهملات."};

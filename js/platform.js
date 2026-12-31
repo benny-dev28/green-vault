@@ -6,7 +6,9 @@ import { SUPABASE_URL, SUPABASE_KEY, GOOGLE_CLIENT_ID, REGION } from '../config.
 if (window.top !== window.self) { document.documentElement.replaceChildren(); throw new Error('Green Vault only opens in its own window.'); }
 
 export const claudeTags = false;
-export const limits = { file: 50 * 1024 ** 2, target: 44e6, art: 130_000, any: true, quick: true, note: 'Any type of file up to 50 MB.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
+export const limits = {
+  // With the big storage a file may be as large as the room that is left. Without it, 50 MB is the most.
+  get file() { return big ? 5e12 : 50 * 1024 ** 2; }, get left() { return big ? room.left : Infinity; }, target: 44e6, art: 130_000, any: true, quick: true, note: 'Any type of file and any length of video, as long as you have space.', get keep() { try { return !!JSON.parse(localStorage.getItem('prefs'))?.keep; } catch { return false; } } };
 export const signedOut = 'Please log in.';
 const DAY = 2 * 86_400;
 let room = { used: 0, max: 1e9, left: 1e9 }; // this account's share of the storage
@@ -190,6 +192,82 @@ async function measure() {
   big = b.ready;
   if (!big) { const { data, error } = await sb.rpc('vault_room'); if (error) throw fault(error); room = data; } else room = { used: b.used, max: b.max, left: b.left };
 }
+// ---- large files go up in parts, several at once. A part that fails is sent again by itself, so a dropped connection
+// costs seconds instead of the whole upload.
+const LANES = 6; let busy = 0; const waiting = [];
+const lane = async () => { if (busy >= LANES) await new Promise((ok) => waiting.push(ok)); else busy++; };
+const leave = () => { const next = waiting.shift(); if (next) next(); else busy--; };
+const online = () => (navigator.onLine ? Promise.resolve() : new Promise((ok) => addEventListener('online', ok, { once: true })));
+function sender(type, size, { progress, started } = {}) {
+  const tags = new Map(), live = new Map(), jobs = new Set(), stops = new Set();
+  let id = null, sent = 0, error = null, asked = [], timer = 0;
+  const begun = files({ action: 'begin', type, size }).then((b) => { id = b.id; if (error) drop(); });
+  const tell = () => { let n = sent; for (const x of live.values()) n += x; progress?.(n); };
+  function fail(e) { if (error) return; error = e; for (const s of stops) s(); if (id) drop(); }
+  const drop = () => { files({ action: 'delete', id }).catch(() => {}); };
+  started?.(() => fail(code('cancelled')));
+  begun.catch(fail);
+  // Addresses are asked for in groups, so many parts cost one trip.
+  const flush = async () => {
+    const list = asked.splice(0, 50); timer = asked.length ? setTimeout(flush, 0) : 0;
+    try { await begun; const got = new Map((await files({ action: 'parts', id, parts: list.map((x) => [x.n, x.bytes]) })).urls); for (const x of list) x.ok(got.get(x.n)); } catch (e) { for (const x of list) x.no(e); }
+  };
+  const address = (n, bytes) => new Promise((ok, no) => { asked.push({ n, bytes, ok, no }); timer ||= setTimeout(flush, 5); });
+  async function one(n, data) {
+    let url = null;
+    for (let tries = 0; ; tries++) {
+      if (error) throw error;
+      let x = null, stop = null;
+      try {
+        url ??= await address(n, data.size);
+        x = await send('PUT', url, {}, data, { progress: (p) => { live.set(n, p * data.size); tell(); }, started: (f) => { stop = f; stops.add(f); } });
+      } catch (e) { if (!['store_unavailable', 'upstream_error'].includes(e.code) || tries >= 8) throw e; } finally { stops.delete(stop); live.delete(n); }
+      if (error) throw error;
+      const tag = x?.status === 200 && x.getResponseHeader('etag');
+      if (tag) { tags.set(n, tag); sent += data.size; tell(); return; }
+      if (tries >= 8) throw code(x?.status ? 'upstream_error' : 'store_unavailable', 'The file was refused.');
+      if (x?.status) url = null; // an address can run out while a computer sleeps
+      await online(); await new Promise((ok) => setTimeout(ok, Math.min(12_000, 600 * 2 ** tries)));
+    }
+  }
+  return {
+    get error() { return error; }, fail,
+    // Resolves as soon as the part has a place in line, so whatever makes the parts can slow down when the line is full.
+    async add(n, data) { await lane(); if (error) { leave(); throw error; } const job = one(n, data).catch(fail).finally(() => { leave(); jobs.delete(job); }); jobs.add(job); },
+    async end() {
+      await begun.catch(() => {}); while (jobs.size && !error) await Promise.race(jobs);
+      if (error) throw error;
+      try {
+        const { size: whole } = await files({ action: 'finish', id, tags: [...tags] });
+        room.used += whole; room.left -= whole;
+        return { id, sizeBytes: whole, contentType: type };
+      } catch (e) { fail(e); throw e; }
+    },
+  };
+}
+async function inParts(blob, type, { progress, started }) {
+  const line = sender(type, blob.size, { progress: (n) => progress?.(n / blob.size), started }), step = Math.max((blob.size > 400e6 ? 16 : 8) * 1024 ** 2, Math.ceil(blob.size / 9000));
+  for (let at = 0, n = 1; at < blob.size; at += step, n++) await line.add(n, blob.slice(at, at + step));
+  return line.end();
+}
+// The first part is kept until the end, because a video's size is written there last.
+const EARLY = 8 * 1024 ** 2, LATER = 32 * 1024 ** 2, edge = (i) => (i <= 200 ? i * EARLY : 200 * EARLY + (i - 200) * LATER), partAt = (p) => (p < 200 * EARLY ? Math.floor(p / EARLY) : 200 + Math.floor((p - 200 * EARLY) / LATER));
+function whileMaking(type, how) {
+  const line = sender(type, 0, how), parts = new Map(); let end = 0, gone = 1; // gone: parts from 1 up to here have been sent
+  const part = (i) => { if (i && i < gone) throw line.fail(code('upstream_error', 'The video was written out of order.')) ?? line.error; if (!parts.has(i)) parts.set(i, new Uint8Array(edge(i + 1) - edge(i))); return parts.get(i); };
+  const writable = new WritableStream({
+    async write({ data, position }) {
+      if (line.error) throw line.error;
+      for (let at = 0; at < data.length;) { const p = position + at, i = partAt(p), room = edge(i + 1) - p, bit = data.subarray(at, at + room); part(i).set(bit, p - edge(i)); at += bit.length; }
+      end = Math.max(end, position + data.length);
+      while (end >= edge(gone + 1)) { const i = gone++, whole = parts.get(i); parts.delete(i); await line.add(i + 1, new Blob([whole])); }
+    },
+  });
+  return {
+    writable, get error() { return line.error; }, drop: () => line.fail(code('cancelled')),
+    async done() { for (const i of [...parts.keys()].sort((a, b) => a - b)) { const size = Math.min(edge(i + 1), end) - edge(i); if (size > 0) await line.add(i + 1, new Blob([parts.get(i).subarray(0, size)])); parts.delete(i); } return line.end(); },
+  };
+}
 // Sends a file to an address and says how far it is.
 const send = (method, url, headers, blob, { progress, started }) => new Promise((ok) => {
   const x = new XMLHttpRequest();
@@ -236,9 +314,10 @@ export async function saveData(blob, filename) {
 }
 const assets = {
   async upload(blob, { type, ...how } = {}) {
-    if (blob.size > limits.file) throw code('too_large', 'This file is over 50 MB.');
     if (big === null) await measure();
+    if (blob.size > limits.file) throw code('too_large', 'This file is over 50 MB.');
     if (blob.size > room.left) throw code('quota_or_state');
+    if (big && blob.size > 12e6) return inParts(blob, type, how);
     if (big) {
       const { id, url, headers } = await files({ action: 'put', size: blob.size, type });
       const x = await send('PUT', url, headers, blob, how);
@@ -255,6 +334,8 @@ const assets = {
     room.used += blob.size; room.left -= blob.size;
     return { id, sizeBytes: blob.size, contentType: type };
   },
+  // For a video that is still being made: takes it piece by piece.
+  get open() { return big ? whileMaking : undefined; },
   async list() { await measure(); return { usage: { bytes: room.used, maxBytes: room.max } }; },
   async delete(id) { if (isBig(id)) { await files({ action: 'delete', id }); links.delete(id); return { deleted: true }; } const { error } = await sb.storage.from('vault').remove([path(id)]); if (error) throw fault(error); links.delete(id); return { deleted: true }; },
 };

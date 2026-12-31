@@ -594,4 +594,7 @@ export default {"Home":"ホーム",
 "This link is too old or was already used. Ask for a new one.":"リンクの期限切れか使用済みです。新しいリンクを取得してください。",
 "Too many emails were sent. Wait an hour, then try again.":"メールの送信が多すぎます。1時間後にもう一度お試しください。",
 "That took too long. Ask for a new code.":"時間がかかりすぎました。新しいコードを取得してください。",
-"The password couldn't be saved. Try again.":"パスワードを保存できませんでした。もう一度お試しください。"};
+"The password couldn't be saved. Try again.":"パスワードを保存できませんでした。もう一度お試しください。",
+"Any type of file and any length of video, as long as you have space.":"空き容量がある限り、どんなファイルも、どんな長さの動画も追加できます。",
+"There isn't enough space for this file. It needs {x} and you have {t} left.":"容量が足りません。必要なのは{x}、残りは{t}です。",
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"容量が足りません。約{x}必要で、残りは{t}です。ゴミ箱を空にしてください。"};

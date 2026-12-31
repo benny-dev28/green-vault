@@ -594,4 +594,7 @@ export default {"Home":"首页",
 "This link is too old or was already used. Ask for a new one.":"此链接已过期或已使用，请重新获取。",
 "Too many emails were sent. Wait an hour, then try again.":"发送邮件过多，请一小时后再试。",
 "That took too long. Ask for a new code.":"时间过长，请重新获取验证码。",
-"The password couldn't be saved. Try again.":"无法保存密码，请重试。"};
+"The password couldn't be saved. Try again.":"无法保存密码，请重试。",
+"Any type of file and any length of video, as long as you have space.":"任何类型的文件，任意时长的视频，只要还有空间。",
+"There isn't enough space for this file. It needs {x} and you have {t} left.":"空间不足。此文件需要 {x}，您还剩 {t}。",
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"空间不足。此视频约需 {x}，您还剩 {t}。请清空回收站。"};
