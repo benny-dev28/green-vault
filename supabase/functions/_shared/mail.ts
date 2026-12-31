@@ -1,7 +1,9 @@
 // Sends email through the owner's own mailbox (Gmail by default) over an encrypted connection.
-// Needs two secrets: MAIL_USER, the address, and MAIL_PASS, an app password made for this site.
+// Needs two secrets: MAIL_USER, the address, and MAIL_PASS, an app password made for this site. With a mail service and an
+// address of your own, MAIL_SERVER is the service, MAIL_USER the name it gave you and MAIL_FROM the address people see.
 const USER = (Deno.env.get('MAIL_USER') || '').trim(), PASS = (Deno.env.get('MAIL_PASS') || '').replace(/\s/g, '');
 const [HOST, PORT] = (Deno.env.get('MAIL_SERVER') || 'smtp.gmail.com:465').split(':');
+const FROM = (Deno.env.get('MAIL_FROM') || USER).trim();
 const CA = Deno.env.get('MAIL_CA'); // only for a mail server with its own certificate
 export const SITE = Deno.env.get('SITE_URL') || 'https://greenvault27.github.io/';
 export const mailReady = () => !!(USER && PASS);
@@ -24,7 +26,7 @@ const header = (s: string) => (/^[\x20-\x7e]*$/.test(s) && !s.includes('=?') ? s
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function write({ to, subject, heading, quote, text, button, href, foot }: Record<string, string>) {
-  if (!isEmail(to) || !isEmail(USER)) throw new Error('bad address');
+  if (!isEmail(to) || !isEmail(FROM)) throw new Error('bad address');
   const plain = [heading, quote && `"${quote}"`, text, button && `${button}: ${href}`, foot].filter(Boolean).join('\n\n');
   const page = `<!doctype html><html><body style="margin:0;padding:28px 14px;background:#f2f5f3;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#16211b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="100%" style="max-width:520px;background:#fff;border-radius:14px" cellpadding="0" cellspacing="0"><tr><td style="padding:28px 30px 30px">
@@ -36,7 +38,7 @@ ${button ? `<a href="${esc(href)}" style="display:inline-block;margin-top:6px;pa
 </td></tr></table><p style="max-width:460px;margin:16px auto 0;font-size:12px;line-height:1.5;color:#77837c">${esc(foot || '')}</p></td></tr></table></body></html>`;
   const mark = crypto.randomUUID();
   const message = [
-    `From: ${header('Green Vault')} <${USER}>`, `To: <${to}>`, `Subject: ${header(line(subject))}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`, `Message-ID: <${mark}@${USER.split('@')[1]}>`,
+    `From: ${header('Green Vault')} <${FROM}>`, `To: <${to}>`, `Subject: ${header(line(subject))}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`, // the mail server adds the Message-ID: one it didn't make itself looks forged
     'MIME-Version: 1.0', 'Auto-Submitted: auto-generated', `Content-Type: multipart/alternative; boundary="${mark}"`, '',
     `--${mark}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable', '', readable(plain),
     `--${mark}`, 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable', '', readable(page), `--${mark}--`, '',
@@ -63,7 +65,7 @@ export async function openMail() {
   const tell = async (s: string) => { const b = enc.encode(s + '\r\n'); for (let at = 0; at < b.length;) at += await c.write(b.subarray(at)); };
   try {
     await answer('220');
-    await tell('EHLO greenvault'); await answer('250');
+    await tell(`EHLO ${new URL(SITE).hostname}`); await answer('250');
     await tell(`AUTH PLAIN ${b64(`\0${USER}\0${PASS}`)}`); await answer('235');
   } catch (e) { close(); throw e; }
   return {
@@ -71,7 +73,7 @@ export async function openMail() {
     async send(letter: Record<string, string>) {
       try {
         const message = write(letter);
-        await tell(`MAIL FROM:<${USER}>\r\nRCPT TO:<${letter.to}>\r\nDATA`); // asked in one go, answered one by one
+        await tell(`MAIL FROM:<${FROM}>\r\nRCPT TO:<${letter.to}>\r\nDATA`); // asked in one go, answered one by one
         await answer('250'); await answer('25'); await answer('354');
         await tell(message + '\r\n.'); await answer('250');
         await tell('QUIT').catch(() => {});

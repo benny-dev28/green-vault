@@ -33,7 +33,7 @@ for (const k of ['SUPABASE_URL', 'SUPABASE_KEY', 'GOOGLE_CLIENT_ID']) if (proces
 fs.writeFileSync(path.join(cloud, 'config.js'), config);
 const url = /SUPABASE_URL = '([^']*)'/.exec(config)[1];
 const page = path.join(cloud, 'index.html');
-fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replaceAll('{{SUPABASE_WS}}', url.replace(/^http/, 'ws')).replaceAll('{{STORAGE}}', url.replace(/^https:\/\/([a-z0-9]+)\.supabase\.co$/, 'https://$1.storage.supabase.co')).replaceAll('{{FILES}}', process.env.FILES_URL || 'https://*.backblazeb2.com').replaceAll('{{SUPABASE}}', url));
+fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replaceAll('{{SUPABASE_WS}}', url.replace(/^http/, 'ws')).replaceAll('{{STORAGE}}', url.replace(/^https:\/\/([a-z0-9]+)\.supabase\.co$/, 'https://$1.storage.supabase.co')).replaceAll('{{FILES}}', process.env.FILES_URL || 'https://s3.eu-central-003.backblazeb2.com').replaceAll('{{SUPABASE}}', url));
 
 // Fetch every module at once instead of discovering them one after another, and give each build its own version.
 const mods = fs.readdirSync(path.join(cloud, 'js')).filter((f) => f.endsWith('.js') && !['media.js', 'theme.js'].includes(f)).map((f) => `js/${f}`);

@@ -13,7 +13,7 @@ const AGAIN = 25; // seconds before another code can be asked for
 
 // `note` says why someone has to log in, when they followed a link.
 export function Auth({ onDone, note: why }) {
-  const [mode, setMode] = useState(account.recovering ? 'fresh' : location.hash === '#signup' ? 'signup' : null), [what, forWhat] = useState('start');
+  const [mode, setMode] = useState(account.resetting ? 'fresh' : location.hash === '#signup' ? 'signup' : null), [what, forWhat] = useState('start');
   const [f, set] = useState({ name: '', email: '', password: '', code: '' }), [err, setErr] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [see, setSee] = useState(false), [wait, setWait] = useState(0), [going, setGoing] = useState(false), first = useRef(false);
   // A brand new vault starts with its first account; everyone after that is asked to log in or sign up.
   const check = async () => { setErr(''); try { first.current = await account.isNew(); setMode((m) => m ?? (first.current ? 'signup' : 'login')); } catch (e) { setErr(e.message); } };
@@ -45,15 +45,15 @@ export function Auth({ onDone, note: why }) {
   const finish = async () => { account.done = true; if (location.hash === '#signup') history.replaceState(null, '', location.pathname); await onDone(); };
   const send = async (e) => {
     e.preventDefault(); setErr(''); setNote('');
-    if (['signup', 'fresh'].includes(mode) && f.password.length < 10) return setErr('Use at least 10 characters for your password.');
     if (mode === 'code') return confirm(f.code);
     setBusy(true);
     try {
+      if (['signup', 'fresh'].includes(mode)) await account.strong(f.password);
       if (mode === 'forgot') await sendCode('forgot');
       else {
         if (mode === 'signup' && !(await sendCode('start'))) { setBusy(false); return; }
         if (mode === 'signup' || mode === 'login') await account.logIn(f);
-        if (mode === 'fresh') await account.setPassword(f.password);
+        if (mode === 'fresh') await (account.resetting ? account.reset(f.password) : account.setPassword(f.password));
         await finish(); return;
       }
     } catch (x) { setErr(x.message); }
@@ -72,6 +72,7 @@ export function Auth({ onDone, note: why }) {
         ${mode ? html`<button class="btn primary" disabled=${busy || (mode === 'code' && f.code.length < 6)}>${busy ? 'One moment…' : action}</button>` : err && html`<button type="button" class="btn" onClick=${check}>Try again</button>`}
         ${mode === 'code' && html`<div class="code-more"><button type="button" class="text" disabled=${wait > 0 || busy} onClick=${again}>${wait > 0 ? `Send a new code in ${wait} s` : 'Send a new code'}</button><button type="button" class="text" onClick=${() => to(what === 'forgot' ? 'forgot' : 'signup')}>Change email</button></div>`}
         ${mode === 'login' && html`<button type="button" class="text" onClick=${() => to('forgot')}>Forgot your password?</button>`}
+        ${mode === 'fresh' && err && html`<button type="button" class="text" onClick=${() => { account.forgetLink(); to('forgot'); }}>Send a new code</button>`}
         ${mode === 'forgot' && html`<button type="button" class="text" onClick=${() => to('login')}>Back to log in</button>`}
         ${mode === 'login' && html`<p class="swap">New here? <button type="button" onClick=${() => to('signup')}>Create an account</button></p>`}
         ${mode === 'signup' && html`<p class="swap">Already have an account? <button type="button" onClick=${() => to('login')}>Log in</button></p>`}</form></section></main>`;

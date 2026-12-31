@@ -10,6 +10,13 @@ const cors = {
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const SECRET = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default;
 const say = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+// Only addresses that came in through a review link get email: the "review" function sealed them.
+const enc = new TextEncoder();
+async function sealed(owner: string, c: any) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  const mark = /^[a-f0-9]{64}$/.test(c.sealed) ? Uint8Array.from(c.sealed.match(/../g)!, (h: string) => parseInt(h, 16)) : new Uint8Array(32);
+  return crypto.subtle.verify('HMAC', k, mark, enc.encode(`mail|${owner}|${c.id}|${c.email}`));
+}
 async function call(path: string, init: RequestInit = {}) {
   const r = await fetch(URL_ + path, { ...init, headers: { apikey: SECRET, Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json', ...(init.headers || {}) } });
   if (!r.ok) throw new Error(`${path.split('?')[0]} answered ${r.status}`);
@@ -27,10 +34,10 @@ Deno.serve(async (req) => {
     const me = await who.json(), b = await req.json().catch(() => ({}));
     if (b.action === 'status') return say(200, { ready: mailReady() });
     if (!mailReady()) return say(b.action === 'test' ? 400 : 200, { sent: 0, error: 'Email is not set up yet.' });
-    const allow = (key: string, most: number) => call('/rest/v1/rpc/review_allow', { method: 'POST', body: JSON.stringify({ key, most, seconds: 3600 }) });
+    const allow = (key: string, most: number, seconds = 3600) => call('/rest/v1/rpc/review_allow', { method: 'POST', body: JSON.stringify({ key, most, seconds }) });
 
     if (b.action === 'test') {
-      if (!(await allow(`mail:test:${me.id}`, 5))) return say(429, { error: 'That is enough tests for now. Try again in an hour.' });
+      if (!(await allow(`mail:test:${me.id}`, 5)) || !(await allow('mail:other', 150, 86_400))) return say(429, { error: 'That is enough tests for now. Try again in an hour.' });
       try {
         await sendMail({ to: me.email, subject: 'Green Vault email is working', heading: 'Email alerts are on', text: "You'll get a message like this when a client comments, approves a file or asks for changes.", button: 'Open Green Vault', href: SITE, quote: '', foot: 'You asked for this test from Settings.' });
       } catch (e) { console.error('test mail:', (e as Error).message); return say(502, { error: 'The mailbox refused to send. Check the address and app password.' }); }
@@ -45,7 +52,7 @@ Deno.serve(async (req) => {
       if (!reply?.parent_id || reply.by !== me.id || reply.mailed) return say(200, { sent: 0 });
       const thread = [...await get('comments', `id=eq.${reply.parent_id}`), ...await get('comments', `data->>parent_id=eq.${reply.parent_id}`)];
       const people = new Map<string, any>();
-      for (const c of thread) if (isEmail(c.email) && c.share_id && !people.has(c.email.toLowerCase())) people.set(c.email.toLowerCase(), c);
+      for (const c of thread) if (isEmail(c.email) && c.share_id && !people.has(c.email.toLowerCase()) && await sealed(me.id, c)) people.set(c.email.toLowerCase(), c);
       if (!people.size) return say(200, { sent: 0 });
       // Marked first, so asking twice can never send twice.
       const { id, ...data } = reply;
@@ -55,7 +62,7 @@ Deno.serve(async (req) => {
       let sent = 0;
       for (const [to, c] of [...people].slice(0, 5)) {
         const [share] = await get('shares', `id=eq.${c.share_id}`);
-        if (!share || (share.expires_at && share.expires_at < Date.now()) || !(await allow(`mail:reply:${me.id}`, 60))) continue;
+        if (!share || (share.expires_at && share.expires_at < Date.now()) || !(await allow(`mail:reply:${me.id}`, 40, 86_400)) || !(await allow(`mail:to:${to}`, 12, 86_400)) || !(await allow('mail:other', 150, 86_400))) continue;
         try {
           await sendMail({
             to, subject: `${name} replied to your comment${file ? ` on ${file.name}` : ''}`, heading: `${name} replied to you${file ? ` on ${file.name}` : ''}`, quote: String(reply.body).slice(0, 1500),

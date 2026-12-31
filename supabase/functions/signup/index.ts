@@ -1,6 +1,7 @@
 // Accounts. An address only becomes an account once the code sent to it comes back, and forgotten passwords work the
-// same way. The password itself never passes through here: the browser sets it after the code was right.
-import { isEmail, mailReady, openMail, SITE } from '../_shared/mail.ts';
+// same way: the browser sets the password after the code was right. Changing a password while logged in happens here, after
+// checking the current one, or through a link sent by email.
+import { isEmail, mailReady, openMail, sendMail, SITE } from '../_shared/mail.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -19,6 +20,9 @@ async function call(path: string, body: unknown) {
 }
 const rpc = (name: string, args: unknown) => call(`/rest/v1/rpc/${name}`, args);
 const allow = (key: string, most: number, seconds: number) => rpc('review_allow', { key, most, seconds });
+// Work that can finish after the answer has gone out.
+// deno-lint-ignore no-explicit-any
+const later = (p: Promise<unknown>) => { const q = p.catch((e) => console.error('signup:', e.message)); (globalThis as any).EdgeRuntime?.waitUntil(q); };
 const spaced = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 // Always six digits, whatever length the project is set to use.
 function sixDigits() {
@@ -31,6 +35,19 @@ async function markOf(email: string, what: string, code: string) {
   return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(`code|${what}|${email}|${code}`))), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const LENGTH = 'Use a password of 10 to 72 characters.', fits = (s: string) => s.length >= 10 && new TextEncoder().encode(s).length <= 72;
+// Saves a new password, logs out every other device and tells the owner of the address.
+async function newPassword(email: string, password: string, keep: string | null) {
+  const id = await rpc('password_permit', { address: email });
+  if (!id) throw new Error('no such account');
+  const r = await fetch(`${URL_}/auth/v1/admin/users/${id}`, { method: 'PUT', headers: { apikey: SECRET, Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+  if (!r.ok) { const b = await r.json().catch(() => ({})); return b.error_code === 'weak_password' ? String(b.msg) : "The password couldn't be saved. Try again."; }
+  await rpc('log_out_others', { person: id, keep });
+  later(sendMail({ to: email, subject: 'Your Green Vault password was changed', heading: 'Your password was changed', quote: '', text: 'Your other devices were logged out. If this was you, there is nothing to do.', button: '', href: '', foot: "If this wasn't you, open Green Vault, choose \"Forgot your password?\" and set a new one right away." }));
+  return null;
+}
+const strange = (s: unknown) => String(s ?? '').slice(0, 200);
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return say(405, { error: 'Not allowed' });
@@ -42,7 +59,40 @@ Deno.serve(async (req) => {
       const what = b.what === 'forgot' ? 'forgot' : 'start', code = String(b.code ?? '').replace(/\D/g, '');
       if (!(await allow(`try:ip:${ip}`, 60, 3600))) return say(429, { error: 'Too many tries. Wait a few minutes, then try again.' });
       const token = isEmail(email) && code.length === 6 ? await rpc('signup_code_try', { address: email, what, code_mark: await markOf(email, what, code) }) : null;
+      if (token) await rpc('password_permit', { address: email }); // whoever has the code may set the password
       return token ? say(200, { token, type: what === 'forgot' ? 'recovery' : 'signup' }) : say(400, { error: "That code isn't right, or it is too old. Check it, or ask for a new one." });
+    }
+    // ---- a new password with the link from an email
+    if (action === 'reset') {
+      const password = strange(b.password), secret = String(b.secret ?? '');
+      if (!(await allow(`try:ip:${ip}`, 60, 3600))) return say(429, { error: 'Too many tries. Wait a few minutes, then try again.' });
+      if (!fits(password)) return say(400, { error: LENGTH });
+      const who = /^[a-f0-9]{64}$/.test(secret) ? await rpc('signup_link_take', { code_mark: await markOf('', 'link', secret) }) : null;
+      if (!who) return say(410, { error: 'This link is too old or was already used. Ask for a new one.' });
+      const wrong = await newPassword(who, password, null);
+      return wrong ? say(400, { error: wrong }) : say(200, { email: who });
+    }
+    // ---- for someone who is logged in
+    if (['change', 'link', 'others'].includes(action)) {
+      const auth = req.headers.get('authorization') || '', u = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: SECRET, Authorization: auth } });
+      if (!u.ok) return say(401, { error: 'Please log in again.' });
+      const me = await u.json(), here = JSON.parse(atob(auth.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).session_id ?? null;
+      if (action === 'others') { await rpc('log_out_others', { person: me.id, keep: here }); return say(200, { ok: true }); }
+      if (action === 'change') {
+        const current = strange(b.current), password = strange(b.password);
+        if (!fits(password)) return say(400, { error: LENGTH });
+        if (!(await allow(`change:${me.id}`, 8, 900))) return say(429, { error: 'Too many tries. Wait 15 minutes, then try again.' });
+        if (!(await rpc('password_is', { person: me.id, guess: current }))) return say(400, { error: "That's not your current password." });
+        if (current === password) return say(400, { error: 'Your new password is the same as the old one.' });
+        const wrong = await newPassword(me.email, password, here);
+        return wrong ? say(400, { error: wrong }) : say(200, { ok: true });
+      }
+      if (!mailReady()) return say(503, { error: "Password emails aren't set up yet. Please come back soon." });
+      if (!(await allow(`code:to:${me.email}`, 8, 3600)) || !(await allow('code:all', 300, 86_400))) return say(429, { error: 'Too many emails were sent. Wait an hour, then try again.' });
+      const secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) => n.toString(16).padStart(2, '0')).join('');
+      await rpc('signup_code_put', { address: me.email, what: 'link', code_mark: await markOf('', 'link', secret), real_token: '-' });
+      await sendMail({ to: me.email, subject: 'Reset your Green Vault password', heading: 'Choose a new password', quote: '', text: 'Use this link to choose a new password. It works once, for 5 minutes.', button: 'Choose a new password', href: `${SITE}#reset-${secret}`, foot: "If you didn't ask for this, you can ignore this email. Your password stays the same." });
+      return say(200, { sent: true });
     }
     if (!['start', 'forgot'].includes(action)) return say(400, { error: 'Unknown request.' });
     if (action === 'start' && !name) return say(400, { error: 'Enter your name.' });

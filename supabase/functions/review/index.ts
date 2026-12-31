@@ -38,8 +38,11 @@ const save = (owner: string, kind: string, id: string, data: unknown) => call('/
   method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ owner, kind, id, data, updated_at: new Date().toISOString() }),
 });
 
-// Links to stored files, by id. Files are in one of two places, and the id says which.
-async function links(owner: string, ids: string[], seconds: number) {
+// Links to stored files, by id. Files are in one of two places, and the id says which. What an account wrote in its own
+// records is never trusted: anything that isn't a plain id could point into someone else's folder.
+const plain = (id: unknown): id is string => isBig(id) || (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id));
+async function links(owner: string, all: string[], seconds: number) {
+  const ids = all.filter(plain);
   const out = new Map<string, string>(), old = ids.filter((id) => !isBig(id)), jobs: Promise<unknown>[] = ids.filter(isBig).map(async (id) => out.set(id, await watch(`${owner}/${id}`, seconds)));
   for (let i = 0; i < old.length; i += 200) jobs.push((async () => {
     const part = old.slice(i, i + 200), r = await call('/storage/v1/object/sign/vault', { method: 'POST', body: JSON.stringify({ expiresIn: seconds, paths: part.map((x) => `${owner}/${x}`) }) });
@@ -138,7 +141,7 @@ async function memberOf(token: unknown) {
 async function tellOwner(owner: string, muted: boolean, file: any, name: string, did: string, quote: string) {
   if (muted || !mailReady()) return;
   const who = await call(`/auth/v1/admin/users/${owner}`); // read fresh, so turning alerts off works at once
-  if (!who?.email || who.user_metadata?.mail_off || !(await rpc('review_allow', { key: `mail:owner:${owner}`, most: 40, seconds: 3600 }))) return;
+  if (!who?.email || who.user_metadata?.mail_off || !(await rpc('review_allow', { key: `mail:owner:${owner}`, most: 40, seconds: 3600 })) || !(await rpc('review_allow', { key: 'mail:other', most: 150, seconds: 86_400 }))) return; // codes always have room left
   await sendMail({
     to: who.email, subject: `${name} ${did} ${file.name}`, heading: `${name} ${did} ${file.name}`, quote, text: '', button: 'Open in Green Vault', href: `${SITE}#a-${file.id}`,
     foot: 'You can turn these emails off in Settings.',
@@ -288,6 +291,7 @@ async function answer(req: any, ip: string) {
     if (!share.allow_download) throw new Stop(403, "This link doesn't allow downloads.");
     const v = last(byVersion(m[1]));
     const name = v.saved_ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + v.saved_ext : v.filename;
+    if (!plain(blobOf(v))) throw gone();
     if (isBig(blobOf(v))) return { url: await download(`${owner}/${blobOf(v)}`, name) };
     const r = await call(`/storage/v1/object/sign/vault/${owner}/${blobOf(v)}`, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) });
     return { url: `/storage/v1${r.signedURL}&download=${encodeURIComponent(name)}` };
@@ -310,9 +314,11 @@ async function answer(req: any, ip: string) {
       const parent = body.parent_id ? all.find((c) => c.id === body.parent_id && !c.parent_id) : null;
       if (body.parent_id && !parent) throw new Stop(400, 'That comment is no longer there to reply to.');
       if (!(await rpc('review_allow', { key: `say:${share.id}:${ip}`, most: 60, seconds: 300 })) || !(await rpc('review_allow', { key: `say:${share.id}`, most: 500, seconds: 3600 }))) throw new Stop(429, 'That is a lot of comments at once. Wait a few minutes.');
-      await save(owner, 'comments', newId(), {
-        version_id: v.id, parent_id: parent?.id ?? null, by: null, guest: me, ...(meToo && { account: meToo }), share_id: share.id, author: name, ...(email && { email }), body: text,
-        t: !parent && Number.isFinite(body.t) && body.t >= 0 ? body.t : null, drawing: parent ? null : drawing(body.drawing), resolved: false, created_at: Date.now(),
+      const drawn = parent ? null : drawing(body.drawing), id = newId();
+      if (drawn && drawn.length > 20_000 && !(await rpc('review_allow', { key: `draw:${share.id}`, most: 100, seconds: 86_400 }))) throw new Stop(429, 'That is a lot of large drawings for one day. Try fewer strokes.');
+      await save(owner, 'comments', id, {
+        version_id: v.id, parent_id: parent?.id ?? null, by: null, guest: me, ...(meToo && { account: meToo }), share_id: share.id, author: name, ...(email && { email, sealed: await sign(`mail|${owner}|${id}|${email}`) }), body: text,
+        t: !parent && Number.isFinite(body.t) && body.t >= 0 ? body.t : null, drawing: drawn, resolved: false, created_at: Date.now(),
       });
       later(tellOwner(owner, !!project.muted, f, name, parent ? 'replied on' : 'commented on', text.slice(0, 1500)));
       return { ok: true };

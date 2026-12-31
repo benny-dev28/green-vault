@@ -109,7 +109,9 @@ Anyone can make an account, each with a private vault of their own, protected by
 
 **Google for clients** (optional): make an OAuth client ID (type: web application) in Google Cloud with the site's address as an authorized JavaScript origin. Put it in `cloud/config.js`, and in the database with `insert into private.settings values ('google_client_id', '...')`. Personal links then offer one-tap "Continue as", and project links can require it. Browsers never reveal who is visiting without that tap.
 
-**Email** (needed for sign-up and forgotten passwords): set two secrets on the Supabase project, `MAIL_USER` (a Gmail address) and `MAIL_PASS` (an app password for it). The owner is told about client comments and decisions, and clients who leave an email are told about replies. Set `SITE_URL` if the site is not at the default address, or `MAIL_SERVER` (`host:465`) to use another mailbox.
+**Email** (needed for sign-up and forgotten passwords): set two secrets on the Supabase project, `MAIL_USER` (a Gmail address) and `MAIL_PASS` (an app password for it). The owner is told about client comments and decisions, and clients who leave an email are told about replies. Set `SITE_URL` if the site is not at the default address, or `MAIL_SERVER` (`host:465`) to use another mailbox. With a mail service, `MAIL_USER` is the name it gives you and `MAIL_FROM` the address people see. Mail from a domain of your own, with SPF, DKIM and DMARC set up at such a service, is far less likely to land in spam than mail from a new Gmail address.
+
+**Passwords** only change after proof of who someone is: the current password, a code or a link sent by email. A trigger on `auth.users` refuses anything else, so a stolen login can't take over an account.
 
 Clients open review links without an account. They never reach the database: `supabase/functions/review` checks each request against the link.
 Turning downloads off hides the button, but anyone who can watch a video can still save the stream.
