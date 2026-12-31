@@ -13,10 +13,10 @@ const AGAIN = 25; // seconds before another code can be asked for
 
 // `note` says why someone has to log in, when they followed a link.
 export function Auth({ onDone, note: why }) {
-  const [mode, setMode] = useState(account.resetting ? 'fresh' : location.hash === '#signup' ? 'signup' : null), [what, forWhat] = useState('start');
+  const [mode, setMode] = useState(account.resetting ? 'fresh' : location.hash === '#signup' ? 'signup' : 'login'), [what, forWhat] = useState('start');
   const [f, set] = useState({ name: '', email: '', password: '', code: '' }), [err, setErr] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [see, setSee] = useState(false), [wait, setWait] = useState(0), [going, setGoing] = useState(false), first = useRef(false);
   // A brand new vault starts with its first account; everyone after that is asked to log in or sign up.
-  const check = async () => { setErr(''); try { first.current = await account.isNew(); setMode((m) => m ?? (first.current ? 'signup' : 'login')); } catch (e) { setErr(e.message); } };
+  const check = async () => { setErr(''); try { first.current = await account.isNew(); if (first.current) setMode((m) => (m === 'login' ? 'signup' : m)); } catch (e) { setErr(e.message); } };
   useEffect(() => { check(); }, []);
   useEffect(() => { if (['signup', 'forgot'].includes(mode)) account.wake(); }, [mode]);
   useEffect(() => { if (wait > 0) { const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); } }, [wait]);

@@ -116,9 +116,9 @@ Anyone can make an account, each with a private vault of their own, protected by
 Clients open review links without an account. They never reach the database: `supabase/functions/review` checks each request against the link.
 Turning downloads off hides the button, but anyone who can watch a video can still save the stream.
 
-Big videos upload in two steps: a light 540p copy first, so they can be watched and shared within seconds, then the full-quality file takes its place. A 3-second preview is made for playing on cards.
+Without the big storage, big videos upload in two steps: a light 540p copy first, so they can be watched and shared within seconds, then the full-quality file takes its place. A 3-second preview is made for playing on cards.
 
-On Supabase's free plan each file can be up to 50 MB and the vault about 1 GB.
+On Supabase's free plan each file can be up to 50 MB and the vault about 1 GB. With the big storage below, a file can be as large as the room that is left: it goes up in parts, several at once, and a video that needs converting is already on its way while it is being made.
 
 **More room** (optional): new files can go to a private Backblaze B2 bucket instead. In a Backblaze account used only for this, create an application key with Read and Write access to all buckets, then give the Supabase project two secrets: `B2_KEY_ID` and `B2_KEY`. (A key for a single bucket isn't allowed to set the rules below.) The rest happens by itself the next time someone opens the site: the function makes a private bucket whose name starts with `green-vault`, lets the website's address use it, makes deleted files really go after a day, and tries it out. `{"action":"status"}` sent to the `files` function says whether it worked, or which step didn't.
 

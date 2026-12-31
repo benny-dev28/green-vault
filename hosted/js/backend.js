@@ -1,14 +1,14 @@
 // How the interface reaches its data without a server of its own. It answers the same calls as the
 // server version, using the database (db) and file storage (assets) that platform.js provides:
 // claude.ai's in hosted/js/platform.js, or Supabase's in cloud/js/platform.js.
-import { prepare, preview, lighter, sizeUp, smaller, Refused } from './media.js';
+import { prepare, preview, lighter, sizeUp, smaller, warm, Refused } from './media.js';
 import { arrange, crc32, freeName, safeName, zipper } from './zip.js';
 import { use, blobUrl, saveBlob, saveData, blobLink, limits, signedOut, account, claudeTags, shares, askReview, google } from './platform.js';
 
 export { account, claudeTags, shares, google };
 export const hosted = true;
 export const ART_MAX = limits.art;
-export const LIMIT_NOTE = `${limits.note} Larger videos are turned into a smaller review copy as they upload, up to about ${Math.floor((limits.target * 8) / 364_000 / 60)} minutes each.`;
+export const LIMIT_NOTE = limits.left !== undefined ? limits.note : `${limits.note} Larger videos are turned into a smaller review copy as they upload, up to about ${Math.floor((limits.target * 8) / 364_000 / 60)} minutes each.`;
 
 // Links inside the page look like #p-abc123-f-def456
 export const toHref = (path) => '#' + path.slice(1).replaceAll('/', '-');
@@ -57,6 +57,7 @@ const connect = async () => {
   await Promise.all([...NAMES.map((n) => listen(n, db.collection(n).limit(1000))), ...(uid ? [listen('mine', db.collection(`data/users/${uid}`).limit(1000))] : [])]);
   measure();
   setTimeout(sweep, 20_000);
+  if (account && can.edit && !navigator.connection?.saveData) setTimeout(warm, 3000);
 };
 // A failed start is tried again on the next call, such as after logging in.
 const start = () => (ready ??= connect().catch((e) => { ready = null; throw e; }));
@@ -465,6 +466,7 @@ export async function downloadZip(base, { folders = [], assets: files = [], name
 // watched and shared within seconds, then the full-quality file takes its place.
 const QUICK = { short: 540, bitrate: 850_000, sound: true }, WORTH_IT = 9e6;
 
+const sizeText = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(0, Math.round(n / 1e6))} MB`);
 export async function sendFile(item, changed) {
   await start();
   editor();
@@ -507,7 +509,8 @@ export async function sendFile(item, changed) {
   };
 
   // Step one, for big videos only.
-  if (limits.quick && !item.saved) {
+  if (assets.open === undefined && account) await assets.list().catch(() => {}); // not known yet how much room there is
+  if (limits.quick && !item.saved && !assets.open) { // where uploads run while the video is being made, a quick copy would only slow them down
     stage('Reading the file', 0);
     const about = await sizeUp(src, limits).catch(() => null);
     if (about && about.full > WORTH_IT && about.duration > 4) {
@@ -529,16 +532,23 @@ export async function sendFile(item, changed) {
 
   // Step two: the file itself.
   const base = item.saved ? 0.25 : 0, t1 = Date.now();
-  let made;
+  let made, flow = null, clip = null;
+  if (assets.open) handle.open = (type, weight) => {
+    const before = item.wire ?? 0; flow = { sent: 0, weight };
+    const way = assets.open(type, { progress: (n) => { flow.sent = n; item.wire = before + n; }, started: (stop) => { stops.add(stop); } });
+    clip ??= !item.saved && limits.quick ? sizeUp(src, limits).then((a) => a && preview(src, a.duration)).then((c) => extra(c?.blob, c?.type)).catch(() => null) : null;
+    return way;
+  };
   try {
-    made = await prepare(src, (text, part = 0) => stage(text.replace(/, \d+%$/, ''), base + (1 - base) * part * 0.5, part ? { making: part / 0.7, since: t1, bytes: src.size * 0.4 } : null), handle, limits);
-  } catch (e) { if (e instanceof Refused) e.final = true; throw e; }
+    made = await prepare(src, (text, part = 0) => flow ? stage('Uploading', base + (1 - base) * Math.min(0.99, 0.5 * (part / 0.7) + 0.5 * Math.min(1, flow.sent / flow.weight)), { bytes: Math.max(0, flow.weight - flow.sent) }) : stage(text.replace(/, \d+%$/, ''), base + (1 - base) * part * 0.5, part ? { making: part / 0.7, since: t1, bytes: src.size * 0.4 } : null), handle, limits);
+  } catch (e) { if (e instanceof Refused) e.final = true; throw explain(e); }
+  if (made.blob?.size > (limits.left ?? Infinity)) throw Object.assign(oops(`There isn't enough space for this file. It needs ${sizeText(made.blob.size)} and you have ${sizeText(limits.left)} left.`), { final: true });
   if (made.thumb) handle.show(made.thumb);
   const from = base + (1 - base) * (made.copy ? 0.35 : 0);
   const small = item.saved ? null : extra(made.thumb, 'image/jpeg');
-  const clip = !item.saved && limits.quick && made.kind === 'video' && !made.blind ? preview(made.blob, made.duration)?.then((c) => extra(c?.blob, c?.type), () => null) : null;
-  stage('Uploading', from, { bytes: made.blob.size });
-  const main = await put(made.blob, made.type, (p) => stage('Uploading', from + (1 - from) * p, { bytes: made.blob.size * (1 - p) }));
+  clip ??= !item.saved && limits.quick && made.kind === 'video' && !made.blind && made.blob ? preview(made.blob, made.duration)?.then((c) => extra(c?.blob, c?.type), () => null) : null;
+  if (made.blob) stage('Uploading', from, { bytes: made.blob.size });
+  const main = made.sent ?? await put(made.blob, made.type, (p) => stage('Uploading', from + (1 - from) * p, { bytes: made.blob.size * (1 - p) }));
   if (item.saved) {
     // Swap it in. The quick copy stays for a few hours, for anyone in the middle of watching it.
     const f = mem.files.get(item.saved.file);

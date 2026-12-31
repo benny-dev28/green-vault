@@ -594,4 +594,7 @@ export default {"Home":"होम",
 "This link is too old or was already used. Ask for a new one.":"यह लिंक पुराना है या इस्तेमाल हो चुका है। नया माँगें।",
 "Too many emails were sent. Wait an hour, then try again.":"बहुत ज़्यादा ईमेल भेजे गए। एक घंटे बाद फिर कोशिश करें।",
 "That took too long. Ask for a new code.":"बहुत देर हो गई। नया कोड माँगें।",
-"The password couldn't be saved. Try again.":"पासवर्ड सहेजा नहीं जा सका। फिर कोशिश करें।"};
+"The password couldn't be saved. Try again.":"पासवर्ड सहेजा नहीं जा सका। फिर कोशिश करें।",
+"Any type of file and any length of video, as long as you have space.":"किसी भी तरह की फ़ाइल और कितना भी लंबा वीडियो, जब तक जगह है।",
+"There isn't enough space for this file. It needs {x} and you have {t} left.":"इस फ़ाइल के लिए जगह कम है। इसे {x} चाहिए और आपके पास {t} बचा है।",
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"इस वीडियो के लिए जगह कम है। इसे लगभग {x} चाहिए और आपके पास {t} बचा है। ट्रैश खाली करें।"};

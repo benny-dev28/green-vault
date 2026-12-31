@@ -594,4 +594,7 @@ export default {"Home":"Главная",
 "This link is too old or was already used. Ask for a new one.":"Ссылка устарела или уже использована. Запросите новую.",
 "Too many emails were sent. Wait an hour, then try again.":"Отправлено слишком много писем. Подождите час и попробуйте снова.",
 "That took too long. Ask for a new code.":"Прошло слишком много времени. Запросите новый код.",
-"The password couldn't be saved. Try again.":"Не удалось сохранить пароль. Попробуйте ещё раз."};
+"The password couldn't be saved. Try again.":"Не удалось сохранить пароль. Попробуйте ещё раз.",
+"Any type of file and any length of video, as long as you have space.":"Файлы любого типа и видео любой длины, пока есть место.",
+"There isn't enough space for this file. It needs {x} and you have {t} left.":"Для этого файла не хватает места. Нужно {x}, осталось {t}.",
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"Для этого видео не хватает места. Нужно около {x}, осталось {t}. Очистите корзину."};

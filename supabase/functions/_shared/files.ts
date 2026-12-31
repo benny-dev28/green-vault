@@ -55,6 +55,13 @@ export async function setUp(): Promise<{ works: boolean; step?: string }> {
     if (await got.text() !== body) throw new Error(`answered ${got.status}`);
     step = 'file names'; if (!/a%20%281%29\.txt/.test(got.headers.get('content-disposition') || '')) throw new Error(`said ${got.headers.get('content-disposition')}`);
     step = 'deleting'; await remove(name); if (await sizeOf(name) !== null) throw new Error('still there');
+    step = 'parts';
+    const upload = await begin(name, 'text/plain'), sent = await fetch(await part(name, upload, 1, body.length), { method: 'PUT', headers: { Origin: new URL(SITE).origin }, body });
+    if (!sent.ok) throw new Error(`answered ${sent.status} ${(await sent.text()).slice(0, 200)}`);
+    if (!/etag/i.test(sent.headers.get('access-control-expose-headers') || '')) throw new Error(`browsers may only see ${sent.headers.get('access-control-expose-headers')}`);
+    await finish(name, upload, [[1, (sent.headers.get('etag') || '').replaceAll('"', '')]]);
+    if (await sizeOf(name) !== body.length) throw new Error('wrong size');
+    await remove(name); await abandon(name, await begin(name, 'text/plain'));
     step = 'remembering'; await remember(found); place = found;
     return { works: true };
   } catch (e) {
@@ -99,3 +106,20 @@ export async function remove(path: string) {
   await r.body?.cancel();
   if (!r.ok && r.status !== 404) throw new Error(`storage answered ${r.status}`);
 }
+
+// ---- large files travel in parts, several at once
+const inside = (xml: string, name: string) => (new RegExp(`<${name}>([^<]*)</${name}>`).exec(xml)?.[1] ?? '').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+async function talk(method: string, path: string, query: Record<string, string>, headers: Record<string, string> = {}, body?: string) {
+  const r = await fetch(await link(method, path, 60, { headers, query }), { method, headers, body }), t = await r.text();
+  if (!r.ok || /<Error>/.test(t)) throw new Error(`storage answered ${r.status} ${inside(t, 'Code')}`);
+  return t;
+}
+export async function begin(path: string, type: string) {
+  const upload = inside(await talk('POST', path, { uploads: '' }, { 'content-type': type, 'cache-control': 'private, max-age=31536000' }), 'UploadId');
+  if (!upload) throw new Error('storage gave no upload');
+  return upload;
+}
+export const part = (path: string, upload: string, n: number, bytes: number) => link('PUT', path, 3600, { headers: { 'content-length': String(bytes) }, query: { partNumber: String(n), uploadId: upload } });
+export const finish = (path: string, upload: string, tags: [number, string][]) => talk('POST', path, { uploadId: upload }, {},
+  `<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${tags.map(([n, tag]) => `<Part><PartNumber>${n}</PartNumber><ETag>&quot;${tag}&quot;</ETag></Part>`).join('')}</CompleteMultipartUpload>`);
+export const abandon = (path: string, upload: string) => talk('DELETE', path, { uploadId: upload }).catch((e) => { if (!/ 404 /.test(`${e.message} `)) throw e; });

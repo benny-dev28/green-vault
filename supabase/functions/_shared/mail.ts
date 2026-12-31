@@ -28,7 +28,9 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 function write({ to, subject, heading, quote, text, button, href, foot }: Record<string, string>) {
   if (!isEmail(to) || !isEmail(FROM)) throw new Error('bad address');
   const plain = [heading, quote && `"${quote}"`, text, button && `${button}: ${href}`, foot].filter(Boolean).join('\n\n');
-  const page = `<!doctype html><html><body style="margin:0;padding:28px 14px;background:#f2f5f3;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#16211b">
+  // Codes and short notices look like a note from a person, because that is what spam filters trust most.
+  const note = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#222">${text ? `<p>${esc(text)}</p>` : ''}<p style="font-size:22px"><b>${esc(heading)}</b></p>${foot ? `<p>${esc(foot)}</p>` : ''}<p>Green Vault</p></div>`;
+  const page = !button && !quote ? note : `<!doctype html><html><body style="margin:0;padding:28px 14px;background:#f2f5f3;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#16211b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="100%" style="max-width:520px;background:#fff;border-radius:14px" cellpadding="0" cellspacing="0"><tr><td style="padding:28px 30px 30px">
 <p style="margin:0 0 22px;font-size:16px;font-weight:700">Green <span style="color:#12824a">Vault</span></p>
 <h1 style="margin:0 0 14px;font-size:20px;line-height:1.35">${esc(heading)}</h1>

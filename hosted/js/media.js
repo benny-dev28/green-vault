@@ -2,14 +2,16 @@
 // and turns large or unusual video into an MP4 review copy, all inside the browser.
 export class Refused extends Error {}
 
-let LIMIT, TARGET, ANY, KEEP; // set from the platform's limits
-const mbs = (n) => `${Math.round(n / 1024 ** 2)} MB`;
+let LIMIT, TARGET, ANY, KEEP, LEFT, OPEN; // set from the platform's limits
+const mbs = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1024 ** 2)} MB`);
 const TEXT = { csv: 'text/csv', md: 'text/markdown', json: 'application/json', txt: 'text/plain', srt: 'text/plain', vtt: 'text/plain' };
 const IMAGE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 const VIDEO = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'ts', 'mts', 'm2ts', 'avi', 'mxf', 'wmv', 'mpg', 'mpeg', '3gp'], AUDIO = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus'];
 const extOf = (n) => (/\.([a-z0-9]+)$/i.exec(n)?.[1] || '').toLowerCase();
 let lib;
 const mb = () => (lib ??= import('../vendor/mediabunny.js').catch((e) => { lib = null; throw e; }));
+
+export const warm = () => mb().catch(() => {}); // fetched ahead of time, so the first upload doesn't wait for it
 
 const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) });
 const jpeg = (c, q) => new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/jpeg', q));
@@ -73,6 +75,17 @@ async function aacReady(M, track, bitrate) {
   try { (await import('../vendor/aac.js')).registerAacEncoder(); } catch { /* checked after converting */ }
 }
 
+// Where a finished video goes: into memory when it is small, or straight into storage while it is still being made.
+function outlet(M, type, bytes) {
+  const way = OPEN && bytes > 24e6 ? OPEN(type, bytes) : null;
+  const output = new M.Output({ format: type === 'video/webm' ? new M.WebMOutputFormat() : new M.Mp4OutputFormat({ fastStart: way ? false : 'in-memory' }), target: way ? new M.StreamTarget(way.writable) : new M.BufferTarget() });
+  return { output, get error() { return way?.error; }, drop: () => way?.drop(), take: async () => (way ? { sent: await way.done() } : { blob: new Blob([output.target.buffer], { type }) }) };
+}
+// Where there is room for any size, light files are kept as they are and heavy ones become a 720p copy that looks good and
+// plays smoothly. A short video gets more data for each second.
+const SMALL = 50 * 1024 ** 2, keepsAsIs = (size, rate) => KEEP || rate <= (size <= SMALL ? 20e6 : 7e6);
+const goodRate = (fps, duration, rate) => Math.min(fps > 40 ? 8e6 : 5.5e6, Math.max(fps > 40 ? 4.2e6 : 2.8e6, (44e6 * 8) / duration), KEEP ? Infinity : Math.max(8e5, rate * 1.7));
+
 async function media(file, ext, stage, item) {
   stage('Reading the file');
   const M = await mb();
@@ -90,10 +103,10 @@ async function media(file, ext, stage, item) {
       about.fps = tidyRate((await video.computePacketStats(120)).averagePacketRate);
     }
     const vcodec = await video?.getCodec(), acodec = sound.codec, easySound = !audio ? !sound.any : sound.first && ['aac', 'mp3'].includes(acodec);
-    const rate = (file.size * 8) / duration, heavy = !KEEP && rate > 20e6; // too much data to stream smoothly on a phone
+    const rate = (file.size * 8) / duration, heavy = OPEN ? !keepsAsIs(file.size, rate) : !KEEP && rate > 20e6; // too much data to stream smoothly on a phone
     const mp4 = ['mp4', 'm4v'].includes(ext) && vcodec === 'avc' && easySound, web = ext === 'webm' && ['vp8', 'vp9', 'av1'].includes(vcodec);
     const poster = async (blob) => (video ? (await early) || videoThumb(blob, duration) : null);
-    if (video && file.size <= LIMIT && !heavy && (web || (mp4 && await startsFast(file)))) return { ...about, blob: file, type: web ? 'video/webm' : 'video/mp4', thumb: await poster(file) };
+    if (video && file.size <= LIMIT && !heavy && (web || (mp4 && ((OPEN && file.size > SMALL) || await startsFast(file))))) return { ...about, blob: file, type: web ? 'video/webm' : 'video/mp4', thumb: await poster(file) };
     if (video && !(await video.canDecode())) throw new Refused(`Your browser can't read this video's format${vcodec ? ` (${vcodec})` : ', such as ProRes'}. Export it as an H.264 MP4 and add it again.`);
 
     // A small file that only has the wrong wrapper is re-wrapped without touching the picture.
@@ -103,9 +116,13 @@ async function media(file, ext, stage, item) {
       const audioRate = RATES.filter((r) => r <= most).pop();
       if (!video && !audioRate) throw new Refused('This recording is too long to fit here. Split it into parts.');
       const copySound = !!audio && ['aac', 'mp3'].includes(acodec) && duration <= 300 && !again;
-      const room = Math.min(about.fps > 40 ? 8e6 : 5.5e6, (TARGET * 8 * squeeze) / duration - (audio ? (copySound ? 260_000 : audioRate) : 0));
+      const talk = audio ? (copySound ? 260_000 : audioRate) : 0;
+      let room = OPEN ? goodRate(about.fps, duration, rate) : Math.min(about.fps > 40 ? 8e6 : 5.5e6, (TARGET * 8 * squeeze) / duration - talk);
+      // Little space left: a lighter copy, as long as it still looks decent.
+      if (OPEN && video && !rewrap && ((room + talk) * duration) / 8 > LEFT * 0.96) room = (LEFT * 0.96 * 8) / duration - talk;
+      if (OPEN && (rewrap ? file.size > LEFT : video && room < 6e5)) throw Object.assign(new Refused(`There isn't enough space for this video. It needs about ${mbs(rewrap ? file.size : ((9e5 + talk) * duration) / 8)} and you have ${mbs(Math.max(0, LEFT))} left. Empty the trash to make room.`), { full: true });
       if (video && !rewrap && room < 300_000) throw new Refused(`This video is ${Math.round(duration / 60)} minutes long, too long to fit here. Trim or split it into parts under ${Math.floor((TARGET * 8) / 364_000 / 60)} minutes.`);
-      const short = room > 2.6e6 ? 1080 : room > 1e6 ? 720 : room > 5e5 ? 540 : 360;
+      const short = room > (OPEN ? 3.4e6 : 2.6e6) ? 1080 : room > 1e6 ? 720 : room > 5e5 ? 540 : 360;
       const side = Math.min(short, about.width || 0, about.height || 0), even = side - (side % 2), k = even / Math.min(about.width || 1, about.height || 1);
       const shape = { width: 2 * Math.round(((about.width || 0) * k) / 2), height: 2 * Math.round(((about.height || 0) * k) / 2), bitrate: Math.round(room) };
       const codec = video && !rewrap && await M.getFirstEncodableVideoCodec(['avc', 'vp9', 'av1', 'vp8'], shape);
@@ -116,15 +133,23 @@ async function media(file, ext, stage, item) {
       if (audio && !copySound && !webm) await aacReady(M, audio, audioRate);
       const soundPlan = (t) => (t !== audio ? { discard: true } : webm ? { codec: 'opus', bitrate: audioRate, numberOfChannels: Math.min(2, chans) } : copySound ? {} : { codec: 'aac', bitrate: audioRate, numberOfChannels: Math.min(2, chans), forceTranscode: true });
       const chans = audio ? await audio.getNumberOfChannels() : 0;
-      const output = new M.Output({ format: webm ? new M.WebMOutputFormat() : new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+      const type = webm ? 'video/webm' : 'video/mp4', weight = rewrap ? file.size : ((video ? shape.bitrate : 0) + talk) * duration / 8;
+      if (OPEN && video && !rewrap && codec === 'avc' && !again) {
+        // The quick way first: twice as fast, and already uploading while it works.
+        stage(`Making a ${side}p copy`);
+        const out = await shrinkFast(M, input, video, audio, { ...shape, fps: about.fps, item, whole: true, weight, onProgress: (p) => { try { stage(`Making a ${side}p copy, ${Math.round(p * 100)}%`, p * 0.7); } catch { item.stop?.(); } } });
+        if (out) return { ...about, ...out, type, ext: 'mp4', copy: true, short: side, thumb: await poster(out.blob ?? file) };
+      }
+      const out = outlet(M, type, weight), { output } = out;
       const run = await M.Conversion.init({
         input, output, showWarnings: false, audio: soundPlan,
         video: rewrap ? {} : { ...(about.width >= about.height ? { height: even } : { width: even }), bitrate: shape.bitrate, codec, forceTranscode: true, ...(chip && { hardwareAcceleration: 'prefer-hardware' }) },
       });
+      if (!run.isValid || (video && run.discardedTracks.some((d) => d.track === video))) out.drop();
       if (!run.isValid || (video && run.discardedTracks.some((d) => d.track === video))) throw new Refused(`Your browser can't convert this file. Export it as an H.264 MP4 under ${mbs(LIMIT)} and add it again.`);
       // Never lose the sound quietly: if it would be left out, try the built-in encoder, then say so.
       if (audio && run.discardedTracks.some((d) => d.track === audio)) {
-        await run.cancel().catch(() => {});
+        await run.cancel().catch(() => {}); out.drop();
         if (again++) { about.silent = true; sound.track = null; throw new Refused("The sound in this video couldn't be converted. Export it as an H.264 MP4 with AAC sound and add it again."); }
         squeeze /= 0.7;
         try { (await import('../vendor/aac.js')).registerAacEncoder(); } catch { /* the next round reports it */ }
@@ -134,10 +159,10 @@ async function media(file, ext, stage, item) {
       run.onProgress = (p) => { try { stage(`${label}, ${Math.round(p * 100)}%`, p * 0.7); } catch { run.cancel(); } };
       item.stop = () => run.cancel();
       stage(label);
-      try { await run.execute(); } catch (e) { if (item.state !== 'uploading') throw new Error('Cancelled'); throw new Refused(`This file couldn't be converted. Export it as an H.264 MP4 and add it again.`); }
-      const type = webm ? 'video/webm' : 'video/mp4', blob = new Blob([output.target.buffer], { type });
-      if (blob.size > LIMIT) { if (squeeze > 0.4 && !rewrap) continue; throw new Refused("This couldn't be made small enough to fit. Split it into shorter parts."); }
-      return { ...about, blob, type, ext: webm ? 'webm' : 'mp4', copy: !rewrap, ...(video && !rewrap && { short: side }), thumb: await poster(blob) };
+      let made;
+      try { await run.execute(); made = await out.take(); } catch (e) { out.drop(); if (item.state !== 'uploading') throw new Error('Cancelled'); if (out.error?.code) throw out.error; throw new Refused(`This file couldn't be converted. Export it as an H.264 MP4 and add it again.`); }
+      if (made.blob?.size > LIMIT) { if (squeeze > 0.4 && !rewrap) continue; throw new Refused("This couldn't be made small enough to fit. Split it into shorter parts."); }
+      return { ...about, ...made, type, ext: webm ? 'webm' : 'mp4', copy: !rewrap, ...(video && !rewrap && { short: side }), thumb: await poster(made.blob ?? file) };
     }
   } finally { input.dispose?.(); }
 }
@@ -159,14 +184,14 @@ export async function sizeUp(file, limits) {
 
 // The fast way to a light copy: the encoder shrinks each picture itself, which is about twice as
 // quick as drawing every frame first. Sound that is already AAC is carried over untouched.
-async function shrinkFast(M, input, video, audio, { width, height, bitrate, fps, onProgress, item, whole }) {
+async function shrinkFast(M, input, video, audio, { width, height, bitrate, fps, onProgress, item, whole, weight }) {
   if (await video.hasHighDynamicRange()) return null; // needs its colours converted, which the other way does
   const turn = await video.getRotation(), flat = turn % 180 ? { width: height, height: width } : { width, height };
   const every = fps > 32 && !whole ? 2 : 1, work = width * height * (fps / every), plain = { codec: work > 250e6 ? 'avc1.640034' : work > 64e6 ? 'avc1.640033' : work > 28e6 ? 'avc1.4d402a' : 'avc1.4d401f', ...flat, bitrate, framerate: fps / every, avc: { format: 'avc' } };
   let config = null;
   for (const c of [{ ...plain, hardwareAcceleration: 'prefer-hardware' }, plain]) if ((await VideoEncoder.isConfigSupported(c).catch(() => null))?.supported) { config = c; break; }
   if (!config) return null;
-  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+  const out = outlet(M, 'video/mp4', weight ?? 0), { output } = out;
   const pictures = new M.EncodedVideoPacketSource('avc'), copy = audio && (await audio.getCodec()) === 'aac';
   output.addVideoTrack(pictures, { rotation: turn });
   const voice = audio && (copy ? new M.EncodedAudioPacketSource('aac') : new M.AudioSampleSource({ codec: 'aac', bitrate: 96_000 }));
@@ -186,7 +211,9 @@ async function shrinkFast(M, input, video, audio, { width, height, bitrate, fps,
         if (n % every === 0) { const f = s.toVideoFrame(); enc.encode(f, { keyFrame: (n / every) % 60 === 0 }); f.close(); }
         if (n % 15 === 0) onProgress?.(Math.min(1, (s.timestamp - start) / (duration - start)));
         s.close(); n++;
-        while (enc.encodeQueueSize > 8 && !wrong) await new Promise((ok) => setTimeout(ok, 2));
+        // Waiting for the encoder itself, not for a clock: clocks nearly stop when the tab is in the background.
+        while (enc.encodeQueueSize > 8 && !wrong) await new Promise((ok) => { enc.addEventListener('dequeue', ok, { once: true }); setTimeout(ok, 1000); });
+        await chain;
       }
       await enc.flush(); await chain;
       if (wrong) throw wrong;
@@ -200,10 +227,13 @@ async function shrinkFast(M, input, video, audio, { width, height, bitrate, fps,
     };
     await Promise.all([draw(), speak()]);
     await output.finalize();
-    return new Blob([output.target.buffer], { type: 'video/mp4' });
+    const made = await out.take();
+    return weight === undefined ? made.blob : made;
   } catch (e) {
     wrong ??= e; await output.cancel().catch(() => {});
+    const why = out.error; out.drop();
     if (item && item.state !== 'uploading') throw e;
+    if (why?.code) throw why; // the connection or the space, not the video
     return null; // the usual way gets its turn
   } finally { if (enc.state !== 'closed') enc.close(); }
 }
@@ -251,10 +281,10 @@ const SOUND = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'aud
 const kindOf = (ext) => (VIDEO.includes(ext) ? 'video' : AUDIO.includes(ext) ? 'audio' : IMAGE[ext] ? 'image' : 'file');
 
 export async function prepare(file, stage, item, limits) {
-  LIMIT = limits.file; TARGET = limits.target; ANY = limits.any; KEEP = !!limits.keep;
+  LIMIT = limits.file; TARGET = limits.target; ANY = limits.any; KEEP = !!limits.keep; LEFT = limits.left ?? Infinity; OPEN = item.open;
   try { return await sort(file, stage, item); } catch (e) {
     // Where any file may be kept, one that can't be previewed is still stored exactly as it is.
-    if (e instanceof Refused && ANY && file.size && file.size <= LIMIT) return { kind: kindOf(extOf(file.name)), blind: true, blob: file, type: 'application/octet-stream' };
+    if (e instanceof Refused && !e.full && ANY && file.size && file.size <= LIMIT) return { kind: kindOf(extOf(file.name)), blind: true, blob: file, type: 'application/octet-stream' };
     throw e;
   }
 }
