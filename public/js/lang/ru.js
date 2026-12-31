@@ -597,4 +597,7 @@ export default {"Home":"Главная",
 "The password couldn't be saved. Try again.":"Не удалось сохранить пароль. Попробуйте ещё раз.",
 "Any type of file and any length of video, as long as you have space.":"Файлы любого типа и видео любой длины, пока есть место.",
 "There isn't enough space for this file. It needs {x} and you have {t} left.":"Для этого файла не хватает места. Нужно {x}, осталось {t}.",
-"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"Для этого видео не хватает места. Нужно около {x}, осталось {t}. Очистите корзину."};
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"Для этого видео не хватает места. Нужно около {x}, осталось {t}. Очистите корзину.",
+"or":"или",
+"Google sign-in didn't work. Try again.":"Не удалось войти через Google. Попробуйте ещё раз.",
+"This Google account uses an address from another company. Use the email code instead.":"В этом аккаунте Google указан адрес другой компании. Используйте код из письма."};

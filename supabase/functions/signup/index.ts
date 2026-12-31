@@ -1,6 +1,7 @@
 // Accounts. An address only becomes an account once the code sent to it comes back, and forgotten passwords work the
 // same way: the browser sets the password after the code was right. Changing a password while logged in happens here, after
 // checking the current one, or through a link sent by email.
+import { fromGoogle } from '../_shared/google.ts';
 import { isEmail, mailReady, openMail, sendMail, SITE } from '../_shared/mail.ts';
 
 const cors = {
@@ -61,6 +62,18 @@ Deno.serve(async (req) => {
       const token = isEmail(email) && code.length === 6 ? await rpc('signup_code_try', { address: email, what, code_mark: await markOf(email, what, code) }) : null;
       if (token) await rpc('password_permit', { address: email }); // whoever has the code may set the password
       return token ? say(200, { token, type: what === 'forgot' ? 'recovery' : 'signup' }) : say(400, { error: "That code isn't right, or it is too old. Check it, or ask for a new one." });
+    }
+    // ---- with Google: no code to send, because Google already knows the address is theirs
+    if (action === 'google') {
+      if (!(await allow(`google:ip:${ip}`, 40, 900))) return say(429, { error: 'Too many tries. Wait a few minutes, then try again.' });
+      const site = await rpc('review_setting', { name: 'google_client_id' }), who = site ? await fromGoogle(String(b.credential ?? ''), site, String(b.secret ?? '')) : null;
+      if (!who || !isEmail(who.email)) return say(401, { error: "Google sign-in didn't work. Try again." });
+      if (!who.sure) return say(403, { error: 'This Google account uses an address from another company. Use the email code instead.' });
+      const known = (await rpc('signup_admit', { address: who.email })) === 'known';
+      const link = await call('/auth/v1/admin/generate_link', known ? { type: 'magiclink', email: who.email } : { type: 'signup', email: who.email, password: `${crypto.randomUUID()}${crypto.randomUUID()}`.slice(0, 64), data: { name: who.name } });
+      const token = String(link.hashed_token ?? link.properties?.hashed_token ?? '');
+      if (!token) throw new Error('no token was made');
+      return say(200, { token, type: known ? 'magiclink' : 'signup', ...(!known && { name: who.name }) });
     }
     // ---- a new password with the link from an email
     if (action === 'reset') {

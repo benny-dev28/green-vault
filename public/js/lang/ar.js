@@ -597,4 +597,7 @@ export default {"Home":"الرئيسية",
 "The password couldn't be saved. Try again.":"تعذر حفظ كلمة المرور. حاول مجددًا.",
 "Any type of file and any length of video, as long as you have space.":"أي نوع من الملفات وأي طول للفيديو، ما دامت لديك مساحة.",
 "There isn't enough space for this file. It needs {x} and you have {t} left.":"لا توجد مساحة كافية لهذا الملف. يحتاج {x} والمتبقي {t}.",
-"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"لا توجد مساحة كافية لهذا الفيديو. يحتاج نحو {x} والمتبقي {t}. أفرغ سلة المهملات."};
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"لا توجد مساحة كافية لهذا الفيديو. يحتاج نحو {x} والمتبقي {t}. أفرغ سلة المهملات.",
+"or":"أو",
+"Google sign-in didn't work. Try again.":"لم ينجح الدخول عبر Google. حاول مجددًا.",
+"This Google account uses an address from another company. Use the email code instead.":"يستخدم حساب Google هذا عنوانًا من شركة أخرى. استخدم الرمز بالبريد."};

@@ -1,5 +1,5 @@
 // Sign up, log in and forgotten passwords, for the version that runs as its own website.
-import { html, useState, useEffect, useRef, account, Logo, Wordmark } from './ui.js';
+import { html, useState, useEffect, useRef, account, prefs, Logo, Wordmark } from './ui.js';
 import { Looks } from './sidebar.js';
 
 const SAY = {
@@ -60,10 +60,14 @@ export function Auth({ onDone, note: why }) {
     setBusy(false);
   };
   const again = async () => { setErr(''); setNote(''); try { await sendCode(what); setNote('A new code is on its way.'); } catch (x) { setErr(x.message); } };
+  // Google's button, on the pages where it makes sense. If it can't load, the page simply goes without.
+  const spot = useRef(), quick = !!account.google && ['signup', 'login'].includes(mode), [shown, setShown] = useState(true);
+  useEffect(() => { if (quick && spot.current) account.google(spot.current, prefs().theme === 'light', finish, (x) => setErr(x.message)).catch(() => setShown(false)); }, [mode]);
   const [title, sub, action] = SAY[mode] || ['Green Vault', err ? '' : 'Opening…', ''];
   return html`<main class="auth"><section class="auth-art" aria-hidden="true"><${Dial} /><p>Your footage, locked away safely and ready to review.</p></section>
     <section class="auth-form"><div class="brand"><${Logo} size="34" /><${Wordmark} /><span class="grow"></span><${Looks} /></div>
       <form onSubmit=${send} key=${mode}><div><h1>${title}</h1>${mode === 'code' ? html`<p class="muted">${going ? 'Sending a code to' : 'We sent a code to'} <b translate="no">${f.email.trim()}</b></p>` : html`<p class="muted">${why && mode === 'login' ? why : sub}</p>`}</div>
+        ${quick && shown && html`<div class="google" ref=${spot}></div><p class="or"><span>or</span></p>`}
         ${mode === 'signup' && field('name', 'Your name', 'text', 'name')}
         ${mode && !['fresh', 'code'].includes(mode) && field('email', 'Email', 'email', 'email')}
         ${['signup', 'login', 'fresh'].includes(mode) && field('password', mode === 'fresh' ? 'New password' : 'Password', 'password', mode === 'login' ? 'current-password' : 'new-password', mode === 'signup' && 'At least 10 characters')}
