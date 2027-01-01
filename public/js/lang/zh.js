@@ -600,4 +600,10 @@ export default {"Home":"首页",
 "There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"空间不足。此视频约需 {x}，您还剩 {t}。请清空回收站。",
 "or":"或",
 "Google sign-in didn't work. Try again.":"Google 登录失败，请重试。",
-"This Google account uses an address from another company. Use the email code instead.":"此 Google 账户使用其他公司的邮箱，请改用邮件验证码。"};
+"This Google account uses an address from another company. Use the email code instead.":"此 Google 账户使用其他公司的邮箱，请改用邮件验证码。",
+"Quality":"画质",
+"Auto":"自动",
+"Making copies for watching":"正在生成观看用副本",
+"Copies for watching":"观看用副本",
+"The original has not finished uploading yet. You can already watch and share this video.":"原始文件尚未上传完成，您现在就可以观看和分享此视频。",
+"Originals are always kept exactly as you upload them. Lighter copies are made beside them, so videos play smoothly.":"原始文件始终按上传时的样子保留，同时生成更轻的副本，让视频播放流畅。"};

@@ -600,4 +600,10 @@ export default {"Home":"होम",
 "There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"इस वीडियो के लिए जगह कम है। इसे लगभग {x} चाहिए और आपके पास {t} बचा है। ट्रैश खाली करें।",
 "or":"या",
 "Google sign-in didn't work. Try again.":"Google से साइन-इन नहीं हुआ। फिर कोशिश करें।",
-"This Google account uses an address from another company. Use the email code instead.":"यह Google खाता किसी दूसरी कंपनी का पता इस्तेमाल करता है। ईमेल कोड का उपयोग करें।"};
+"This Google account uses an address from another company. Use the email code instead.":"यह Google खाता किसी दूसरी कंपनी का पता इस्तेमाल करता है। ईमेल कोड का उपयोग करें।",
+"Quality":"क्वालिटी",
+"Auto":"ऑटो",
+"Making copies for watching":"देखने के लिए कॉपी बन रही हैं",
+"Copies for watching":"देखने की कॉपी",
+"The original has not finished uploading yet. You can already watch and share this video.":"ओरिजिनल अभी पूरा अपलोड नहीं हुआ है। आप वीडियो अभी देख और शेयर कर सकते हैं।",
+"Originals are always kept exactly as you upload them. Lighter copies are made beside them, so videos play smoothly.":"ओरिजिनल हमेशा वैसे ही रखे जाते हैं। साथ में हल्की कॉपी बनती हैं ताकि वीडियो आराम से चलें।"};

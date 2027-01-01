@@ -46,7 +46,12 @@ export async function copyItems(list, to) {
 
 // What a file can be downloaded as. Videos offer smaller sizes; everything else has just the one.
 export function downloadChoices(v, base = '') {
-  const s = sizesOf(v), whole = () => download(base, v).catch(fail);
+  const whole = () => download(base, v).catch(fail);
+  if (v.proxies?.length) { // ready-made copies, so nothing has to be made first
+    const k = (short) => Math.min(1, short / Math.min(v.width, v.height)), even = (n) => 2 * Math.round(n / 2), line = (short, size, run) => ({ label: `${even(v.width * k(short))} × ${even(v.height * k(short))}`, tag: NAMES[short], note: bytes(size), run });
+    return [...(v.draft || !v.size ? [] : [{ title: 'Original' }, { ...line(Math.min(v.width, v.height), v.size, whole), label: `${v.width} × ${v.height}` }]), { title: 'Smaller copies, as MP4' }, ...v.proxies.map((p) => line(p.short, p.size, () => download(base, v, p.short).catch(fail)))];
+  }
+  const s = sizesOf(v);
   if (!s) return null;
   const row = (x, size, run, about) => ({ label: `${x.width} × ${x.height}`, tag: NAMES[x.short], note: `${about ? 'about ' : ''}${bytes(size)}`, run });
   return [

@@ -211,10 +211,10 @@ async function measure() {
 // ---- large files go up in parts, several at once. A part that fails is sent again by itself, so a dropped connection
 // costs seconds instead of the whole upload.
 const LANES = 6; let busy = 0; const waiting = [];
-const lane = async () => { if (busy >= LANES) await new Promise((ok) => waiting.push(ok)); else busy++; };
+const lane = async (first) => { if (busy >= LANES) await new Promise((ok) => (first ? waiting.unshift(ok) : waiting.push(ok))); else busy++; };
 const leave = () => { const next = waiting.shift(); if (next) next(); else busy--; };
 const online = () => (navigator.onLine ? Promise.resolve() : new Promise((ok) => addEventListener('online', ok, { once: true })));
-function sender(type, size, { progress, started } = {}) {
+function sender(type, size, { progress, started, first } = {}) {
   const tags = new Map(), live = new Map(), jobs = new Set(), stops = new Set();
   let id = null, sent = 0, error = null, asked = [], timer = 0;
   const begun = files({ action: 'begin', type, size }).then((b) => { id = b.id; if (error) drop(); });
@@ -249,7 +249,7 @@ function sender(type, size, { progress, started } = {}) {
   return {
     get error() { return error; }, fail,
     // Resolves as soon as the part has a place in line, so whatever makes the parts can slow down when the line is full.
-    async add(n, data) { await lane(); if (error) { leave(); throw error; } const job = one(n, data).catch(fail).finally(() => { leave(); jobs.delete(job); }); jobs.add(job); },
+    async add(n, data) { await lane(first); if (error) { leave(); throw error; } const job = one(n, data).catch(fail).finally(() => { leave(); jobs.delete(job); }); jobs.add(job); },
     async end() {
       await begun.catch(() => {}); while (jobs.size && !error) await Promise.race(jobs);
       if (error) throw error;
@@ -261,8 +261,8 @@ function sender(type, size, { progress, started } = {}) {
     },
   };
 }
-async function inParts(blob, type, { progress, started }) {
-  const line = sender(type, blob.size, { progress: (n) => progress?.(n / blob.size), started }), step = Math.max((blob.size > 400e6 ? 16 : 8) * 1024 ** 2, Math.ceil(blob.size / 9000));
+async function inParts(blob, type, { progress, started, first }) {
+  const line = sender(type, blob.size, { first, progress: (n) => progress?.(n / blob.size), started }), step = Math.max((blob.size > 400e6 ? 16 : 8) * 1024 ** 2, Math.ceil(blob.size / 9000));
   for (let at = 0, n = 1; at < blob.size; at += step, n++) await line.add(n, blob.slice(at, at + step));
   return line.end();
 }
@@ -297,7 +297,7 @@ const send = (method, url, headers, blob, { progress, started }) => new Promise(
 const links = new Map(), path = (id) => `${uid}/${id}`;
 async function sign(soon) {
   await fresh.ready.catch(() => {});
-  const want = [...store.files.values()].flatMap((f) => f.versions.flatMap((v) => [v.blob ?? v.id, v.thumb, v.clip])).filter((id) => id && (!links.has(id) || (soon && links.get(id).until < Date.now() + 6 * 3600_000)));
+  const want = [...store.files.values()].flatMap((f) => f.versions.flatMap((v) => [v.blob ?? (v.copy ? null : v.id), v.thumb, v.clip, ...(v.proxies || []).map((p) => p.id)])).filter((id) => id && (!links.has(id) || (soon && links.get(id).until < Date.now() + 6 * 3600_000)));
   const parts = []; for (let i = 0; i < want.length; i += 100) parts.push(signSome(want.slice(i, i + 100)));
   await Promise.all(parts);
   if (want.length) remember();
@@ -388,7 +388,7 @@ export async function askReview(url, method, body) {
   const full = (u) => (u.startsWith('/') ? SUPABASE_URL + u : u);
   // A video keeps the address it started with for two hours, so it isn't reloaded while someone watches.
   const until = Date.now() + 2 * 3600_000, add = (id, u) => { if (id && u && !(links.get(id)?.until > Date.now())) links.set(id, { url: full(u), until }); };
-  const seen = (v) => { add(v.blob ?? v.id, v.url); add(v.thumb, v.thumb_url); add(v.clip, v.clip_url); };
+  const seen = (v) => { add(v.blob ?? v.id, v.url); add(v.thumb, v.thumb_url); add(v.clip, v.clip_url); for (const p of v.proxies || []) add(p.id, p.url); };
   for (const a of [...(b.assets || []), ...(b.folders || []).flatMap((f) => f.peek || []).filter((x) => x.version), ...(b.version ? [b] : [])]) seen(a.version);
   for (const [p, x] of Object.entries(b.ahead || {})) {
     for (const a of [...(x.assets || []), ...(x.folders || []).flatMap((f) => f.peek || []).filter((y) => y.version), ...(x.version ? [x] : [])]) seen(a.version);

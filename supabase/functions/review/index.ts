@@ -197,7 +197,12 @@ async function answer(req: any, ip: string) {
   const reach = (up: any) => { const c = chain(up); return !c.some((f) => f.deleted_at) && (!up || c[0]?.id === up) && (!share.folder_id || c.some((f) => f.id === share.folder_id)); };
   const files = new Map(fileRows.filter((f) => !f.deleted_at && f.project_id === project.id && (share.asset_id ? !chain(f.folder_id).some((x) => x.deleted_at) : reach(f.folder_id))).map((f) => [f.id, f]));
   if (share.asset_id ? !files.size : share.folder_id && !reach(share.folder_id)) throw off;
-  const last = (f: any) => f.versions[f.versions.length - 1], blobOf = (v: any) => v.blob ?? v.id;
+  // A video has its original, and lighter copies for watching (`proxies`, the largest first). The original
+  // itself is for links that allow downloads, or when no copy is as sharp.
+  const last = (f: any) => f.versions[f.versions.length - 1], blobOf = (v: any) => v.blob ?? (v.copy ? null : v.id);
+  const lighter = (v: any): any[] => (Array.isArray(v.proxies) ? v.proxies.filter((p: any) => plain(p?.id)) : []);
+  const sharp = (v: any) => lighter(v).some((p) => p.short >= Math.min(1080, v.width, v.height) * 0.95);
+  const shown = (v: any) => (blobOf(v) && (share.allow_download || !lighter(v).length || (v.raw && !sharp(v))) ? blobOf(v) : lighter(v)[0]?.id ?? null);
   const file = (id: string) => files.get(id) ?? (() => { throw gone(); })();
   const byVersion = (id: string) => [...files.values()].find((f) => last(f).id === id) ?? (() => { throw new Stop(404, 'A newer version of this has been uploaded. Refresh the page to see it.'); })();
 
@@ -208,7 +213,7 @@ async function answer(req: any, ip: string) {
 
   async function cards(fs: any[]) {
     if (!fs.length) return [];
-    const ids = fs.flatMap((f) => [blobOf(last(f)), last(f).thumb, last(f).clip]).filter(Boolean); let url = new Map<string, string>();
+    const ids = fs.flatMap((f) => [shown(last(f)), last(f).thumb, last(f).clip, ...lighter(last(f)).map((p) => p.id)]).filter(Boolean); let url = new Map<string, string>();
     const wanted = fs.map((f) => last(f).id), counts = new Map<string, number>(), jobs: Promise<unknown>[] = [];
     jobs.push(links(owner, ids, HOURS * 3600).then((x) => { url = x; }));
     for (let i = 0; i < wanted.length; i += 100) jobs.push((async () => {
@@ -220,7 +225,8 @@ async function answer(req: any, ip: string) {
       const v = last(f), d = decisions.get(f.id);
       return {
         id: f.id, name: f.name, folder_id: f.folder_id, project_id: f.project_id, updated_at: f.updated_at, status: d && d.version === v.id && ['approved', 'changes'].includes(d.status) ? d.status : 'review', comments: counts.get(v.id) ?? 0,
-        version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, silent: v.silent, blob: v.blob, clip: v.clip, draft: v.draft, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(blobOf(v)), thumb_url: v.thumb && url.get(v.thumb), clip_url: v.clip && url.get(v.clip) },
+        version: { id: v.id, n: v.n, filename: v.filename, size: v.size, kind: v.kind, thumb: v.thumb, duration: v.duration, width: v.width, height: v.height, fps: v.fps, playable: v.playable, silent: v.silent, blob: shown(v), copy: v.copy, raw: !!v.raw && shown(v) === blobOf(v), clip: v.clip, draft: v.draft, saved_ext: v.saved_ext, created_at: v.created_at, proc: 'done', url: url.get(shown(v)),
+          ...(v.proxies && { proxies: lighter(v).map((p) => ({ short: p.short, id: p.id, size: p.size, url: url.get(p.id) })) }), thumb_url: v.thumb && url.get(v.thumb), clip_url: v.clip && url.get(v.clip) },
       };
     });
   }
@@ -229,7 +235,7 @@ async function answer(req: any, ip: string) {
   const pack = async (at: any) => {
     if (at && (!folders.has(at) || !reach(at))) throw gone();
     const out: any[] = [], kids = (id: any) => folderRows.filter((f) => (f.parent_id ?? null) === id && !f.deleted_at).sort(byName);
-    const add = (f: any, path: string[]) => { const v = last(f); out.push({ path, name: f.name, filename: v.filename, saved_ext: v.saved_ext, size: v.size, date: v.created_at, blob: blobOf(v) }); };
+    const add = (f: any, path: string[]) => { const v = last(f); out.push({ path, name: f.name, filename: v.filename, saved_ext: v.saved_ext, size: v.size, date: v.created_at, blob: blobOf(v), ...(!blobOf(v) && lighter(v)[0] && { blob: lighter(v)[0].id, size: lighter(v)[0].size, saved_ext: 'mp4' }) }); };
     const walk = (id: any, path: string[], deep: number) => { inside(id).forEach((f) => add(f, path)); if (deep < 60) kids(id).forEach((k) => walk(k.id, [...path, k.name], deep + 1)); };
     if (share.asset_id) files.forEach((f) => add(f, [])); else walk(at, [], 0);
     const url = await links(owner, out.map((f) => f.blob), 3600);
@@ -290,10 +296,11 @@ async function answer(req: any, ip: string) {
   if (method === 'GET' && (m = path.match(/^\/download\/([\w-]+)$/))) {
     if (!share.allow_download) throw new Stop(403, "This link doesn't allow downloads.");
     const v = last(byVersion(m[1]));
-    const name = v.saved_ext ? v.filename.replace(/\.[^.]+$/, '') + '.' + v.saved_ext : v.filename;
-    if (!plain(blobOf(v))) throw gone();
-    if (isBig(blobOf(v))) return { url: await download(`${owner}/${blobOf(v)}`, name) };
-    const r = await call(`/storage/v1/object/sign/vault/${owner}/${blobOf(v)}`, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) });
+    const short = Number(new URLSearchParams(query).get('short')), copy = short ? lighter(v).find((p) => p.short === short) : !blobOf(v) ? lighter(v)[0] : null, id = copy?.id ?? blobOf(v), ext = copy ? 'mp4' : v.saved_ext;
+    const name = ext ? `${v.filename.replace(/\.[^.]+$/, '')}${copy ? ` ${copy.short}p` : ''}.${ext}` : v.filename;
+    if (!plain(id) || (short && !copy)) throw gone();
+    if (isBig(id)) return { url: await download(`${owner}/${id}`, name) };
+    const r = await call(`/storage/v1/object/sign/vault/${owner}/${id}`, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) });
     return { url: `/storage/v1${r.signedURL}&download=${encodeURIComponent(name)}` };
   }
   if (method === 'GET' && path === '/zip') {

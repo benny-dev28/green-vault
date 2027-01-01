@@ -600,4 +600,10 @@ export default {"Home":"الرئيسية",
 "There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"لا توجد مساحة كافية لهذا الفيديو. يحتاج نحو {x} والمتبقي {t}. أفرغ سلة المهملات.",
 "or":"أو",
 "Google sign-in didn't work. Try again.":"لم ينجح الدخول عبر Google. حاول مجددًا.",
-"This Google account uses an address from another company. Use the email code instead.":"يستخدم حساب Google هذا عنوانًا من شركة أخرى. استخدم الرمز بالبريد."};
+"This Google account uses an address from another company. Use the email code instead.":"يستخدم حساب Google هذا عنوانًا من شركة أخرى. استخدم الرمز بالبريد.",
+"Quality":"الجودة",
+"Auto":"تلقائي",
+"Making copies for watching":"جارٍ إنشاء نسخ للمشاهدة",
+"Copies for watching":"نسخ للمشاهدة",
+"The original has not finished uploading yet. You can already watch and share this video.":"لم يكتمل رفع الأصلي بعد. يمكنك مشاهدة الفيديو ومشاركته الآن.",
+"Originals are always kept exactly as you upload them. Lighter copies are made beside them, so videos play smoothly.":"تُحفظ الملفات الأصلية دائمًا كما رفعتها، وتُنشأ نسخ أخف بجانبها لتعمل الفيديوهات بسلاسة."};

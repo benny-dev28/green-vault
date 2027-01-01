@@ -3,6 +3,18 @@ const STEPS = [[2160, 16e6], [1440, 9e6], [1080, 5.5e6], [720, 2.8e6], [540, 1.6
 export const NAMES = { 2160: '4K', 1440: '2K', 1080: 'Full HD', 720: 'HD', 540: 'Small', 360: 'Smallest' };
 const even = (n) => 2 * Math.round(n / 2);
 
+// What a video can be watched in: its copies, the largest first, and the original where browsers can play it.
+export const qualities = (v) => [...(v.raw && v.blob ? [{ key: 'raw', short: Math.min(v.width, v.height), id: v.blob, size: v.size }] : []), ...(v.proxies || []).map((p) => ({ key: p.short, ...p }))];
+// The one to start with: sharp enough for the space it is shown in, and light enough for the connection.
+export function choose(list, want, height, duration, lower = 0) {
+  const exact = list.find((q) => q.key === want);
+  if (exact) return exact;
+  const net = (navigator.connection?.downlink || 10) * 1e6, fast = (q) => !(duration > 0) || (q.size * 8) / duration < net * 0.75, up = [...list].reverse();
+  const sharp = up.findIndex((q) => q.short >= Math.min(1080, height * (devicePixelRatio || 1)) * 0.95);
+  let at = sharp < 0 ? up.length - 1 : sharp;
+  while (at > 0 && !fast(up[at])) at--;
+  return up[Math.max(0, at - lower)];
+}
 // Videos that were made smaller while uploading are stored at 1080p or less, whatever they were filmed in.
 export function storedAs(v) {
   const short = Math.min(v.width, v.height), rate = (v.size * 8) / v.duration;

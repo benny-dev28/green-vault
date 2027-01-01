@@ -1,5 +1,6 @@
 // The review screen, used by both the owner and clients. `base` is the API prefix.
-import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, Mark, clock, timecode, ago, bytes, fail, toast, go, fileUrl, download, prefs } from './ui.js';
+import { html, api, useState, useEffect, useRef, useLoad, Icon, Link, Loading, Menu, Status, STATUS, Mark, clock, timecode, ago, bytes, fail, toast, go, fileUrl, playUrl, download, prefs, setPref } from './ui.js';
+import { qualities, choose } from './sizes.js';
 import { downloadChoices } from './actions.js';
 import { Looks } from './sidebar.js';
 
@@ -25,6 +26,9 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
   const [time, setTime] = useState(0), [active, setActive] = useState(null), [drawing, setDrawing] = useState(false), [strokes, setStrokes] = useState([]);
   const media = useRef(), box = useRef(), input = useRef();
   const timed = ['video', 'audio'].includes(v.kind);
+  // Which copy is playing. "Auto" picks one that suits the screen and the connection, and steps down if it keeps stopping.
+  const list = v.kind === 'video' ? qualities(v) : [], [want, setWant] = useState(prefs().quality ?? 'auto'), [lower, setLower] = useState(0), [tall, setTall] = useState(0);
+  const quality = list.length && tall ? choose(list, want, tall, v.duration, lower) : null;
   const at = a.siblings.indexOf(a.id), prev = a.siblings[at - 1], next = a.siblings[at + 1];
 
   const seek = (t) => { if (media.current) { media.current.currentTime = Math.min(Math.max(0, t), media.current.duration || t); setTime(media.current.currentTime); } };
@@ -71,9 +75,10 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
       ${owner ? owner({ a, v, refresh }) : html`<${Decision} ...${{ a, base, perms, refresh }} /><${Looks} />`}
     </header>
     <div class="stage" ref=${box}>
-      <${Screen} ...${{ mark: perms.mark, v, base, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }} />
-      ${timed && v.playable && html`<${Controls} ...${{ v, media, time, setTime, seek, toggle, full, comments, active, pick }} />`}
-      ${v.draft && html`<p class="note">This is a quick copy. The full-quality video takes its place as soon as it has uploaded.</p>`}
+      <${Screen} ...${{ quality, many: list.length > 0, onTall: setTall, onSlow: () => want === 'auto' && setLower((n) => Math.min(n + 1, list.length - 1)), mark: perms.mark, v, base, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }} />
+      ${timed && v.playable && html`<${Controls} ...${{ v, media, time, setTime, seek, toggle, full, comments, active, pick, list, quality, want, setWant: (q) => { setPref('quality', q); setLower(0); setWant(q); } }} />`}
+      ${v.draft && v.proxies && html`<p class="note">The original has not finished uploading yet. You can already watch and share this video.</p>`}
+      ${v.draft && !v.proxies && html`<p class="note">This is a quick copy. The full-quality video takes its place as soon as it has uploaded.</p>`}
       ${v.silent && html`<p class="note">The sound in this file is in a format browsers can't play, so it is silent here.</p>`}
       ${pending && v.playable && v.kind === 'video' && html`<p class="note">Still processing this file. You can watch the original meanwhile.</p>`}
     </div>
@@ -84,7 +89,7 @@ function Room({ a, v, base, perms, hrefFor, back, owner, refresh, setVid, pendin
   </div>`;
 }
 
-function Screen({ v, base, mark, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }) {
+function Screen({ quality, many, onTall, onSlow, v, base, mark, media, shown, drawing, setStrokes, strokes, toggle, pending, setTime }) {
   const wrap = useRef(), canvas = useRef(), tried = useRef(false);
   const [size, setSize] = useState(null), [natural, setNatural] = useState(v.width ? v.width / v.height : 16 / 9), [broken, setBroken] = useState(false);
   const visual = v.kind === 'video' || v.kind === 'image';
@@ -97,6 +102,7 @@ function Screen({ v, base, mark, media, shown, drawing, setStrokes, strokes, tog
     const ro = new ResizeObserver(fit); ro.observe(wrap.current); fit();
     return () => ro.disconnect();
   }, [natural]);
+  useEffect(() => { if (size) onTall((was) => (Math.min(size.w, size.h) > was * 1.3 ? Math.min(size.w, size.h) : was)); }, [size]); // only ever sharper, when it gets larger
   useEffect(() => {
     const cv = canvas.current; if (!cv || !size) return;
     const d = devicePixelRatio || 1; cv.width = size.w * d; cv.height = size.h * d;
@@ -112,11 +118,15 @@ function Screen({ v, base, mark, media, shown, drawing, setStrokes, strokes, tog
     onPointerMove: (e) => { if (e.buttons && canvas.current.hasPointerCapture(e.pointerId)) { const p = pt(e); setStrokes((s) => [...s.slice(0, -1), [...s[s.length - 1], p]]); } },
   } : { onClick: v.kind === 'video' ? toggle : undefined };
   // Until the link to a new file has arrived, keep playing the one on screen.
-  const newest = fileUrl(base, 'media', v), kept = useRef(''), src = newest || kept.current, place = useRef(null), shownSrc = useRef(src);
+  const newest = many ? (quality ? playUrl(quality.id) : '') : fileUrl(base, 'media', v), kept = useRef(''), src = newest || kept.current, place = useRef(null), shownSrc = useRef(src);
   if (newest) kept.current = newest;
   // When the full-quality file replaces the quick copy, carry on from the same moment.
   if (src && shownSrc.current && src !== shownSrc.current && media.current?.currentTime) place.current = { t: media.current.currentTime, play: !media.current.paused };
   shownSrc.current = src;
+  // A video that keeps stopping to load gets a lighter copy.
+  const stalls = useRef(0), wait = useRef(0);
+  const onWaiting = (e) => { const m = e.target; if (m.seeking || m.currentTime < 0.3) return; clearTimeout(wait.current); wait.current = setTimeout(() => { if (m.readyState < 3 && !m.paused && ++stalls.current >= 2) { stalls.current = 0; onSlow(); } }, 900); };
+  useEffect(() => () => clearTimeout(wait.current), []);
   // Signed links run out after a few hours; ask for a new one once and carry on from the same spot.
   const onError = (e) => {
     if (tried.current || !e.target.currentTime) return setBroken(true);
@@ -131,7 +141,7 @@ function Screen({ v, base, mark, media, shown, drawing, setStrokes, strokes, tog
     : v.kind === 'pdf' ? html`<iframe src=${src} title=${v.filename}></iframe>`
     : v.kind === 'audio' ? html`<div class="state"><${Icon} i="audio" size="64" /></div><audio ref=${media} src=${src} preload="metadata" onError=${onError}></audio>`
     : size && html`<div class="frame" style=${{ width: size.w + 'px', height: size.h + 'px' }}>
-        ${v.kind === 'video' ? html`<video ref=${media} src=${src} loop=${!!prefs().loop} playsinline preload="auto" poster=${v.thumb && fileUrl(base, 'thumb', v) || undefined} onError=${onError}
+        ${v.kind === 'video' ? html`<video ref=${media} src=${src} loop=${!!prefs().loop} playsinline preload="auto" poster=${v.thumb && fileUrl(base, 'thumb', v) || undefined} onError=${onError} onWaiting=${onWaiting}
             onLoadedMetadata=${(e) => { const p = place.current; if (p) { place.current = null; e.target.currentTime = p.t; if (p.play) e.target.play().catch(() => {}); } if (e.target.videoWidth) setNatural(e.target.videoWidth / e.target.videoHeight); setTime(e.target.currentTime); }}></video>`
           : html`<img src=${src} alt=${v.filename} onError=${() => setBroken(true)} onLoad=${(e) => setNatural(e.target.naturalWidth / e.target.naturalHeight)} />`}
         ${mark && html`<${Mark} name=${mark} />`}${visual && html`<canvas ref=${canvas} class=${drawing ? 'pen' : ''} ...${pen}></canvas>`}
@@ -139,7 +149,8 @@ function Screen({ v, base, mark, media, shown, drawing, setStrokes, strokes, tog
   </div>`;
 }
 
-function Controls({ v, media, time, setTime, seek, toggle, full, comments, active, pick }) {
+const nameOf = (q) => (q.key === 'raw' ? 'Original' : `${q.short}p`);
+function Controls({ v, media, time, setTime, seek, toggle, full, comments, active, pick, list, quality, want, setWant }) {
   const [playing, setPlaying] = useState(false), [rate, setRate] = useState(1), [muted, setMuted] = useState(false), [dur, setDur] = useState(v.duration || 0);
   const bar = useRef();
   useEffect(() => {
@@ -170,6 +181,7 @@ function Controls({ v, media, time, setTime, seek, toggle, full, comments, activ
       <button class="icon-btn" aria-label=${playing ? 'Pause' : 'Play'} onClick=${toggle}><${Icon} i=${playing ? 'pause' : 'play'} size="24" /></button>
       <button class="icon-btn" aria-label=${muted ? 'Unmute' : 'Mute'} onClick=${() => { media.current.muted = !media.current.muted; }}><${Icon} i=${muted ? 'mute' : 'sound'} /></button>
       <span class="tc"><b>${timecode(time, v.fps)}</b> / ${timecode(dur, v.fps)}</span><span class="grow"></span>
+      ${list.length > 1 && quality && html`<${Menu} label="Quality" cls="btn small quiet" items=${[{ label: 'Auto', note: want === 'auto' ? nameOf(quality) : '', on: !list.some((q) => q.key === want), run: () => setWant('auto') }, ...list.map((q) => ({ label: nameOf(q), note: bytes(q.size), on: q.key === want, run: () => setWant(q.key) }))]}>${list.some((q) => q.key === want) ? nameOf(quality) : 'Auto'}<//>`}
       <${Menu} label="Speed" cls="btn small quiet" items=${[0.5, 1, 1.25, 1.5, 2].map((x) => ({ label: `${x}×`, on: x === rate, run: () => { media.current.playbackRate = x; } }))}>${rate}×<//>
       ${v.kind === 'video' && html`<button class="icon-btn" aria-label="Full screen" onClick=${full}><${Icon} i="full" /></button>`}
     </div></div>`;

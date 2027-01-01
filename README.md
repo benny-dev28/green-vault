@@ -11,7 +11,8 @@ send a link, and get comments pinned to the exact frame.
 - Copy link is for people with an account: they log in or sign up, then see it under their own name.
 - Duplicate, Move and Copy to, for files and folders. Copies share the stored file, so they take no extra room, and it is only deleted with the last copy.
 - Folders, or several things at once, download as one ZIP.
-- Videos download as the original or as a smaller MP4 (4K down to 360p), made when asked for: in the browser on the website, by ffmpeg on your own server.
+- On the website, the original is always kept byte for byte. Lighter copies (1080p, 720p and 360p, as needed) are made in the browser while it uploads, and the player picks one to suit the screen and connection, or you choose. Links without downloads give out the original only when no copy is as sharp.
+- Videos download as the original or as a smaller MP4. Ready copies come down at once; where there are none, they are made when asked for: in the browser on the website, by ffmpeg on your own server.
 - A side area in every project with its folders as a tree, and everything in it grouped by type.
 - Any picture can be a project cover. It is shrunk to 720 by 720, moves with a sense of depth (`public/js/living.js`), and is deleted once it is no longer the cover.
 - Settings in one place: branding for client pages (logo, header image, colour), usage, storage, what new share links start with, and more.

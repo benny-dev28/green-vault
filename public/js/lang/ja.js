@@ -600,4 +600,10 @@ export default {"Home":"ホーム",
 "There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"容量が足りません。約{x}必要で、残りは{t}です。ゴミ箱を空にしてください。",
 "or":"または",
 "Google sign-in didn't work. Try again.":"Googleでログインできませんでした。もう一度お試しください。",
-"This Google account uses an address from another company. Use the email code instead.":"このGoogleアカウントは他社のアドレスです。メールのコードをご利用ください。"};
+"This Google account uses an address from another company. Use the email code instead.":"このGoogleアカウントは他社のアドレスです。メールのコードをご利用ください。",
+"Quality":"画質",
+"Auto":"自動",
+"Making copies for watching":"再生用コピーを作成中",
+"Copies for watching":"再生用コピー",
+"The original has not finished uploading yet. You can already watch and share this video.":"オリジナルのアップロードはまだ完了していません。動画はもう見たり共有したりできます。",
+"Originals are always kept exactly as you upload them. Lighter copies are made beside them, so videos play smoothly.":"オリジナルは常にそのまま保存されます。滑らかに再生できるよう、軽いコピーも作られます。"};

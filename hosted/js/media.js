@@ -2,7 +2,7 @@
 // and turns large or unusual video into an MP4 review copy, all inside the browser.
 export class Refused extends Error {}
 
-let LIMIT, TARGET, ANY, KEEP, LEFT, OPEN; // set from the platform's limits
+let LIMIT, TARGET, ANY, KEEP; // set from the platform's limits
 const mbs = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1024 ** 2)} MB`);
 const TEXT = { csv: 'text/csv', md: 'text/markdown', json: 'application/json', txt: 'text/plain', srt: 'text/plain', vtt: 'text/plain' };
 const IMAGE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
@@ -14,6 +14,7 @@ const mb = () => (lib ??= import('../vendor/mediabunny.js').catch((e) => { lib =
 export const warm = () => mb().catch(() => {}); // fetched ahead of time, so the first upload doesn't wait for it
 
 const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) });
+const CARD = 560; // the longest side of a picture on a card
 const jpeg = (c, q) => new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/jpeg', q));
 function shrink(src, w, h, max, q) {
   const k = Math.min(1, max / Math.max(w, h)), c = canvasOf(w * k, h * k), g = c.getContext('2d');
@@ -29,7 +30,7 @@ function videoThumb(blob, duration) {
     const t = setTimeout(() => end(null), 6000);
     v.muted = v.playsInline = true; v.preload = 'auto';
     v.onloadeddata = () => { v.currentTime = Math.min((duration || v.duration || 0) * 0.1, 10) || 0.01; };
-    v.onseeked = () => (v.videoWidth ? shrink(v, v.videoWidth, v.videoHeight, 720, 0.8) : Promise.resolve(null)).then(end, () => end(null));
+    v.onseeked = () => (v.videoWidth ? shrink(v, v.videoWidth, v.videoHeight, CARD, 0.74) : Promise.resolve(null)).then(end, () => end(null));
     v.onerror = () => end(null);
     v.src = url;
   });
@@ -40,7 +41,7 @@ async function image(file, ext) {
   if (!pic) throw new Refused(`Your browser can't open .${ext} images. Save it as JPG or PNG and add it again.`);
   const { width, height } = pic, direct = IMAGE[ext] && file.size <= LIMIT;
   const blob = direct ? file : await shrink(pic, width, height, 5000, 0.9);
-  return { kind: 'image', blob, type: direct ? IMAGE[ext] : 'image/jpeg', ext: direct ? null : 'jpg', copy: !direct, width, height, thumb: await shrink(pic, width, height, 720, 0.82).catch(() => null) };
+  return { kind: 'image', blob, type: direct ? IMAGE[ext] : 'image/jpeg', ext: direct ? null : 'jpg', copy: !direct, width, height, thumb: await shrink(pic, width, height, CARD, 0.78).catch(() => null) };
 }
 
 const common = [23.976, 24, 25, 29.97, 30, 47.952, 48, 50, 59.94, 60];
@@ -76,15 +77,11 @@ async function aacReady(M, track, bitrate) {
 }
 
 // Where a finished video goes: into memory when it is small, or straight into storage while it is still being made.
-function outlet(M, type, bytes) {
-  const way = OPEN && bytes > 24e6 ? OPEN(type, bytes) : null;
+function outlet(M, type, bytes, open) {
+  const way = open && bytes > 12e6 ? open(type, bytes) : null;
   const output = new M.Output({ format: type === 'video/webm' ? new M.WebMOutputFormat() : new M.Mp4OutputFormat({ fastStart: way ? false : 'in-memory' }), target: way ? new M.StreamTarget(way.writable) : new M.BufferTarget() });
   return { output, get error() { return way?.error; }, drop: () => way?.drop(), take: async () => (way ? { sent: await way.done() } : { blob: new Blob([output.target.buffer], { type }) }) };
 }
-// Where there is room for any size, light files are kept as they are and heavy ones become a 720p copy that looks good and
-// plays smoothly. A short video gets more data for each second.
-const SMALL = 50 * 1024 ** 2, keepsAsIs = (size, rate) => KEEP || rate <= (size <= SMALL ? 20e6 : 7e6);
-const goodRate = (fps, duration, rate) => Math.min(fps > 40 ? 8e6 : 5.5e6, Math.max(fps > 40 ? 4.2e6 : 2.8e6, (44e6 * 8) / duration), KEEP ? Infinity : Math.max(8e5, rate * 1.7));
 
 async function media(file, ext, stage, item) {
   stage('Reading the file');
@@ -103,10 +100,10 @@ async function media(file, ext, stage, item) {
       about.fps = tidyRate((await video.computePacketStats(120)).averagePacketRate);
     }
     const vcodec = await video?.getCodec(), acodec = sound.codec, easySound = !audio ? !sound.any : sound.first && ['aac', 'mp3'].includes(acodec);
-    const rate = (file.size * 8) / duration, heavy = OPEN ? !keepsAsIs(file.size, rate) : !KEEP && rate > 20e6; // too much data to stream smoothly on a phone
+    const rate = (file.size * 8) / duration, heavy = !KEEP && rate > 20e6; // too much data to stream smoothly on a phone
     const mp4 = ['mp4', 'm4v'].includes(ext) && vcodec === 'avc' && easySound, web = ext === 'webm' && ['vp8', 'vp9', 'av1'].includes(vcodec);
     const poster = async (blob) => (video ? (await early) || videoThumb(blob, duration) : null);
-    if (video && file.size <= LIMIT && !heavy && (web || (mp4 && ((OPEN && file.size > SMALL) || await startsFast(file))))) return { ...about, blob: file, type: web ? 'video/webm' : 'video/mp4', thumb: await poster(file) };
+    if (video && file.size <= LIMIT && !heavy && (web || (mp4 && await startsFast(file)))) return { ...about, blob: file, type: web ? 'video/webm' : 'video/mp4', thumb: await poster(file) };
     if (video && !(await video.canDecode())) throw new Refused(`Your browser can't read this video's format${vcodec ? ` (${vcodec})` : ', such as ProRes'}. Export it as an H.264 MP4 and add it again.`);
 
     // A small file that only has the wrong wrapper is re-wrapped without touching the picture.
@@ -117,12 +114,9 @@ async function media(file, ext, stage, item) {
       if (!video && !audioRate) throw new Refused('This recording is too long to fit here. Split it into parts.');
       const copySound = !!audio && ['aac', 'mp3'].includes(acodec) && duration <= 300 && !again;
       const talk = audio ? (copySound ? 260_000 : audioRate) : 0;
-      let room = OPEN ? goodRate(about.fps, duration, rate) : Math.min(about.fps > 40 ? 8e6 : 5.5e6, (TARGET * 8 * squeeze) / duration - talk);
-      // Little space left: a lighter copy, as long as it still looks decent.
-      if (OPEN && video && !rewrap && ((room + talk) * duration) / 8 > LEFT * 0.96) room = (LEFT * 0.96 * 8) / duration - talk;
-      if (OPEN && (rewrap ? file.size > LEFT : video && room < 6e5)) throw Object.assign(new Refused(`There isn't enough space for this video. It needs about ${mbs(rewrap ? file.size : ((9e5 + talk) * duration) / 8)} and you have ${mbs(Math.max(0, LEFT))} left. Empty the trash to make room.`), { full: true });
+      const room = Math.min(about.fps > 40 ? 8e6 : 5.5e6, (TARGET * 8 * squeeze) / duration - talk);
       if (video && !rewrap && room < 300_000) throw new Refused(`This video is ${Math.round(duration / 60)} minutes long, too long to fit here. Trim or split it into parts under ${Math.floor((TARGET * 8) / 364_000 / 60)} minutes.`);
-      const short = room > (OPEN ? 3.4e6 : 2.6e6) ? 1080 : room > 1e6 ? 720 : room > 5e5 ? 540 : 360;
+      const short = room > 2.6e6 ? 1080 : room > 1e6 ? 720 : room > 5e5 ? 540 : 360;
       const side = Math.min(short, about.width || 0, about.height || 0), even = side - (side % 2), k = even / Math.min(about.width || 1, about.height || 1);
       const shape = { width: 2 * Math.round(((about.width || 0) * k) / 2), height: 2 * Math.round(((about.height || 0) * k) / 2), bitrate: Math.round(room) };
       const codec = video && !rewrap && await M.getFirstEncodableVideoCodec(['avc', 'vp9', 'av1', 'vp8'], shape);
@@ -133,14 +127,7 @@ async function media(file, ext, stage, item) {
       if (audio && !copySound && !webm) await aacReady(M, audio, audioRate);
       const soundPlan = (t) => (t !== audio ? { discard: true } : webm ? { codec: 'opus', bitrate: audioRate, numberOfChannels: Math.min(2, chans) } : copySound ? {} : { codec: 'aac', bitrate: audioRate, numberOfChannels: Math.min(2, chans), forceTranscode: true });
       const chans = audio ? await audio.getNumberOfChannels() : 0;
-      const type = webm ? 'video/webm' : 'video/mp4', weight = rewrap ? file.size : ((video ? shape.bitrate : 0) + talk) * duration / 8;
-      if (OPEN && video && !rewrap && codec === 'avc' && !again) {
-        // The quick way first: twice as fast, and already uploading while it works.
-        stage(`Making a ${side}p copy`);
-        const out = await shrinkFast(M, input, video, audio, { ...shape, fps: about.fps, item, whole: true, weight, onProgress: (p) => { try { stage(`Making a ${side}p copy, ${Math.round(p * 100)}%`, p * 0.7); } catch { item.stop?.(); } } });
-        if (out) return { ...about, ...out, type, ext: 'mp4', copy: true, short: side, thumb: await poster(out.blob ?? file) };
-      }
-      const out = outlet(M, type, weight), { output } = out;
+      const type = webm ? 'video/webm' : 'video/mp4', out = outlet(M, type, 0), { output } = out;
       const run = await M.Conversion.init({
         input, output, showWarnings: false, audio: soundPlan,
         video: rewrap ? {} : { ...(about.width >= about.height ? { height: even } : { width: even }), bitrate: shape.bitrate, codec, forceTranscode: true, ...(chip && { hardwareAcceleration: 'prefer-hardware' }) },
@@ -182,64 +169,130 @@ export async function sizeUp(file, limits) {
   } catch { return null; } finally { input.dispose?.(); }
 }
 
-// The fast way to a light copy: the encoder shrinks each picture itself, which is about twice as
-// quick as drawing every frame first. Sound that is already AAC is carried over untouched.
-async function shrinkFast(M, input, video, audio, { width, height, bitrate, fps, onProgress, item, whole, weight }) {
+// The fast way to light copies: the encoder shrinks each picture itself, which is about twice as quick as drawing every
+// frame first, and the video is read only once however many sizes are made. Sound that is already AAC is carried over.
+async function shrinkFast(M, input, video, audio, shapes, { fps, onProgress, item, whole, open }) {
   if (await video.hasHighDynamicRange()) return null; // needs its colours converted, which the other way does
-  const turn = await video.getRotation(), flat = turn % 180 ? { width: height, height: width } : { width, height };
-  const every = fps > 32 && !whole ? 2 : 1, work = width * height * (fps / every), plain = { codec: work > 250e6 ? 'avc1.640034' : work > 64e6 ? 'avc1.640033' : work > 28e6 ? 'avc1.4d402a' : 'avc1.4d401f', ...flat, bitrate, framerate: fps / every, avc: { format: 'avc' } };
-  let config = null;
-  for (const c of [{ ...plain, hardwareAcceleration: 'prefer-hardware' }, plain]) if ((await VideoEncoder.isConfigSupported(c).catch(() => null))?.supported) { config = c; break; }
-  if (!config) return null;
-  const out = outlet(M, 'video/mp4', weight ?? 0), { output } = out;
-  const pictures = new M.EncodedVideoPacketSource('avc'), copy = audio && (await audio.getCodec()) === 'aac';
-  output.addVideoTrack(pictures, { rotation: turn });
-  const voice = audio && (copy ? new M.EncodedAudioPacketSource('aac') : new M.AudioSampleSource({ codec: 'aac', bitrate: 96_000 }));
-  if (voice) output.addAudioTrack(voice);
-  await output.start();
-  let wrong = null, chain = Promise.resolve();
-  const enc = new VideoEncoder({ output: (chunk, meta) => { chain = chain.then(() => pictures.add(M.EncodedPacket.fromEncodedChunk(chunk), meta)).catch((e) => { wrong ??= e; }); }, error: (e) => { wrong = e; } });
-  const quit = () => { wrong ??= new Error('stopped'); };
+  const turn = await video.getRotation(), every = fps > 32 && !whole ? 2 : 1, copy = audio && (await audio.getCodec()) === 'aac', lanes = [];
+  for (const { width, height, bitrate, weight } of shapes) {
+    const flat = turn % 180 ? { width: height, height: width } : { width, height }, work = width * height * (fps / every);
+    const plain = { codec: work > 250e6 ? 'avc1.640034' : work > 64e6 ? 'avc1.640033' : work > 28e6 ? 'avc1.4d402a' : 'avc1.4d401f', ...flat, bitrate, framerate: fps / every, avc: { format: 'avc' } };
+    let config = null;
+    for (const c of [{ ...plain, hardwareAcceleration: 'prefer-hardware' }, plain]) if ((await VideoEncoder.isConfigSupported(c).catch(() => null))?.supported) { config = c; break; }
+    if (!config) return null;
+    lanes.push({ config, weight });
+  }
+  let wrong = null, wake = () => {};
+  const quit = () => { wrong ??= new Error('stopped'); wake(); };
   if (item) item.stop = quit;
   try {
-    enc.configure(config);
+    for (const l of lanes) {
+      l.out = outlet(M, 'video/mp4', l.weight ?? 0, open); l.chain = Promise.resolve();
+      l.pictures = new M.EncodedVideoPacketSource('avc'); l.out.output.addVideoTrack(l.pictures, { rotation: turn });
+      if (audio) { l.voice = copy ? new M.EncodedAudioPacketSource('aac') : new M.AudioSampleSource({ codec: 'aac', bitrate: 96_000 }); l.out.output.addAudioTrack(l.voice); }
+      await l.out.output.start();
+      l.enc = new VideoEncoder({ output: (chunk, meta) => { l.chain = l.chain.then(() => l.pictures.add(M.EncodedPacket.fromEncodedChunk(chunk), meta)).catch((e) => { wrong ??= e; }); }, error: (e) => { wrong ??= e; wake(); } });
+      l.enc.addEventListener('dequeue', () => wake());
+      l.enc.configure(l.config);
+    }
     const duration = await video.computeDuration(), start = await video.getFirstTimestamp();
     const draw = async () => {
       let n = 0;
       for await (const s of new M.VideoSampleSink(video).samples()) {
         if (wrong) { s.close(); throw wrong; }
-        if (n % every === 0) { const f = s.toVideoFrame(); enc.encode(f, { keyFrame: (n / every) % 60 === 0 }); f.close(); }
+        if (n % every === 0) { const f = s.toVideoFrame(); for (const l of lanes) l.enc.encode(f, { keyFrame: (n / every) % 60 === 0 }); f.close(); }
         if (n % 15 === 0) onProgress?.(Math.min(1, (s.timestamp - start) / (duration - start)));
         s.close(); n++;
-        // Waiting for the encoder itself, not for a clock: clocks nearly stop when the tab is in the background.
-        while (enc.encodeQueueSize > 8 && !wrong) await new Promise((ok) => { enc.addEventListener('dequeue', ok, { once: true }); setTimeout(ok, 1000); });
-        await chain;
+        // Waiting for the encoders themselves, not for a clock: clocks nearly stop when the tab is in the background.
+        while (lanes.some((l) => l.enc.encodeQueueSize > 8) && !wrong) await new Promise((ok) => { wake = ok; setTimeout(ok, 1000); });
+        for (const l of lanes) await l.chain;
       }
-      await enc.flush(); await chain;
+      await Promise.all(lanes.map(async (l) => { await l.enc.flush(); await l.chain; l.pictures.close(); }));
       if (wrong) throw wrong;
-      pictures.close();
     };
     const speak = async () => {
-      if (!voice) return;
-      if (copy) { const meta = { decoderConfig: await audio.getDecoderConfig() }; for await (const p of new M.EncodedPacketSink(audio).packets()) { if (wrong) return; await voice.add(p, meta); } }
-      else for await (const s of new M.AudioSampleSink(audio).samples()) { if (wrong) { s.close(); return; } await voice.add(s); s.close(); }
-      voice.close();
+      if (!audio) return;
+      if (copy) { const meta = { decoderConfig: await audio.getDecoderConfig() }; for await (const p of new M.EncodedPacketSink(audio).packets()) { if (wrong) return; await Promise.all(lanes.map((l) => l.voice.add(p, meta))); } }
+      else for await (const s of new M.AudioSampleSink(audio).samples()) { if (wrong) { s.close(); return; } for (const l of lanes) await l.voice.add(s); s.close(); }
+      for (const l of lanes) l.voice.close();
     };
     await Promise.all([draw(), speak()]);
-    await output.finalize();
-    const made = await out.take();
-    return weight === undefined ? made.blob : made;
+    return await Promise.all(lanes.map(async (l) => { await l.out.output.finalize(); return l.out.take(); }));
   } catch (e) {
-    wrong ??= e; await output.cancel().catch(() => {});
-    const why = out.error; out.drop();
+    wrong ??= e;
+    const why = lanes.map((l) => l.out?.error).find((x) => x?.code);
+    for (const l of lanes) { await l.out?.output.cancel().catch(() => {}); l.out?.drop(); }
     if (item && item.state !== 'uploading') throw e;
-    if (why?.code) throw why; // the connection or the space, not the video
+    if (why) throw why; // the connection or the space, not the video
     return null; // the usual way gets its turn
-  } finally { if (enc.state !== 'closed') enc.close(); }
+  } finally { for (const l of lanes) if (l.enc && l.enc.state !== 'closed') l.enc.close(); }
+}
+
+// ---- where there is room, the original is kept exactly as it is, and lighter copies are made for watching
+const SIZES = [[1080, 5e6, 7.5e6], [720, 2.5e6, 3.8e6], [360, 7e5, 1e6]], TALK = 128_000; // short side, data a second, and for 50 or 60 frames
+const RAW = { mov: 'video/quicktime', mkv: 'video/x-matroska', webm: 'video/webm', mp4: 'video/mp4', m4v: 'video/mp4' };
+// What kind of video this is. Gives null for anything else, or for a video this browser can't read.
+export async function look(file) {
+  const ext = extOf(file.name);
+  if (!VIDEO.includes(ext) && !/^video\//.test(file.type)) return null;
+  const M = await mb(), input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+  try {
+    if (!(await input.canRead())) return null;
+    const video = await input.getPrimaryVideoTrack();
+    if (!video) return null;
+    const sound = await pickSound(input), duration = await input.computeDuration(), codec = await video.getCodec(), easy = !sound.track ? !sound.any : sound.first && ['aac', 'mp3'].includes(sound.codec);
+    return {
+      kind: 'video', duration, width: await video.getDisplayWidth(), height: await video.getDisplayHeight(), fps: tidyRate((await video.computePacketStats(120)).averagePacketRate), silent: sound.any && !sound.track,
+      // Whether every browser can play the original itself.
+      raw: (['mp4', 'm4v'].includes(ext) && codec === 'avc' && easy) || (ext === 'webm' && ['vp8', 'vp9', 'av1'].includes(codec)),
+      decodes: await video.canDecode(), type: RAW[ext] || file.type || 'application/octet-stream',
+    };
+  } catch { return null; } finally { input.dispose?.(); }
+}
+// Which copies are worth making: none larger than the original, none that saves too little, and no more than fits.
+export function copiesFor({ duration, width, height, fps, raw, decodes }, bytes, left) {
+  if (!decodes || !(duration > 0)) return [];
+  const own = Math.min(width, height), rate = (bytes * 8) / duration, phone = /Android|iPhone|iPad/.test(navigator.userAgent), list = [];
+  const add = (short, most) => { const k = short / own, bitrate = Math.round(Math.min(most, Math.max(3e5, rate * k ** 1.3 * 1.3))); list.push({ short, bitrate, width: 2 * Math.round((width * k) / 2), height: 2 * Math.round((height * k) / 2), size: ((bitrate + TALK) * duration) / 8 }); };
+  for (const [short, b, fast] of SIZES) {
+    if (short > own * 1.02 || (phone && short > 720 && own > 720)) continue;
+    const top = !list.length;
+    if (top && raw && rate < 14e6 && own < short * 1.3) continue; // the original does this job itself
+    add(Math.min(short, own), fps > 40 ? fast : b);
+  }
+  if (!raw && !list.length) add(own, 2.5e6);
+  const fit = list.filter((x) => !raw || x.size < bytes * 0.7);
+  while (fit.length && fit.reduce((n, x) => n + x.size, 0) > left) fit.shift();
+  return fit;
+}
+export async function copies(file, list, { item, open, onProgress, each }) {
+  const M = await mb(), input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+  try {
+    const video = await input.getPrimaryVideoTrack(), { track: audio } = await pickSound(input), fps = tidyRate((await video.computePacketStats(120)).averagePacketRate);
+    if (await M.canEncodeVideo('avc', { width: list[0].width, height: list[0].height, bitrate: list[0].bitrate })) {
+      if (audio) await aacReady(M, audio, 96_000);
+      const made = await shrinkFast(M, input, video, audio, list.map((x) => ({ ...x, weight: x.size })), { fps, item, whole: true, open, onProgress });
+      if (made) { await Promise.all(made.map((m, i) => each(list[i], { ...m, type: 'video/mp4', ext: 'mp4' }))); return; }
+    }
+  } finally { input.dispose?.(); }
+  // One after another, the smallest first, for computers that can't do them together.
+  for (const [n, x] of [...list].reverse().entries()) {
+    const made = await lighter(file, { short: x.short, bitrate: x.bitrate, sound: true, whole: true, weight: x.size, open, item, onProgress: (p) => onProgress?.((n + p) / list.length) });
+    if (made) await each(x, made);
+  }
+}
+// A picture for the card, from the video itself.
+export async function still(file, duration) {
+  const M = await mb(), input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+  try {
+    const video = await input.getPrimaryVideoTrack();
+    if (await video.canDecode()) { const s = await new M.VideoSampleSink(video).getSample(Math.min(duration * 0.1, 10)); if (s) { const c = canvasOf(s.displayWidth, s.displayHeight); s.draw(c.getContext('2d'), 0, 0, c.width, c.height); s.close(); return await shrink(c, c.width, c.height, CARD, 0.74); } }
+  } catch { /* the browser's own player gets a try */ } finally { input.dispose?.(); }
+  return videoThumb(file, duration);
 }
 
 // Makes a light version of a video, or of a few seconds of it. Gives null when this browser can't.
-export async function lighter(file, { short, bitrate, sound: wantSound, start = 0, length, onProgress, item, whole }) {
+export async function lighter(file, { short, bitrate, sound: wantSound, start = 0, length, onProgress, item, whole, weight = 0, open }) {
   const M = await mb(), input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
   try {
     if (!(await input.canRead())) return null;
@@ -254,23 +307,23 @@ export async function lighter(file, { short, bitrate, sound: wantSound, start = 
     if (audio && !webm) await aacReady(M, audio, 96_000);
     const about = { kind: 'video', duration, width: w, height: h, fps, silent: picked.any && !picked.track };
     if (!webm && !length) {
-      const blob = await shrinkFast(M, input, video, audio, { ...shape, fps, onProgress, item, whole });
-      if (blob) return { ...about, blob, type: 'video/mp4', ext: 'mp4', thumb: whole ? null : await videoThumb(blob, duration) };
+      const made = (await shrinkFast(M, input, video, audio, [{ ...shape, weight }], { fps, onProgress, item, whole, open }))?.[0];
+      if (made) return { ...about, ...made, type: 'video/mp4', ext: 'mp4', thumb: whole ? null : await videoThumb(made.blob, duration) };
     }
     const channels = audio ? Math.min(2, await audio.getNumberOfChannels()) : 0;
-    const output = new M.Output({ format: webm ? new M.WebMOutputFormat() : new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+    const type = webm ? 'video/webm' : 'video/mp4', out = outlet(M, type, weight, open), { output } = out;
     const run = await M.Conversion.init({
       input, output, showWarnings: false, ...(length && { trim: { start, end: Math.min(duration, start + length) } }),
       video: { width: shape.width, height: shape.height, fit: 'fill', bitrate, codec, forceTranscode: true, ...(fps > 32 && !whole && { frameRate: fps / 2 }), ...(chip && { hardwareAcceleration: 'prefer-hardware' }) },
       audio: (t) => (t !== audio ? { discard: true } : { codec: webm ? 'opus' : 'aac', bitrate: 96_000, numberOfChannels: channels, forceTranscode: true }),
     });
-    if (!run.isValid || run.discardedTracks.some((d) => d.track === video || d.track === audio)) return null;
+    if (!run.isValid || run.discardedTracks.some((d) => d.track === video || d.track === audio)) { out.drop(); return null; }
     run.onProgress = onProgress;
     if (item) item.stop = () => run.cancel();
-    await run.execute();
-    const type = webm ? 'video/webm' : 'video/mp4';
-    return { ...about, blob: new Blob([output.target.buffer], { type }), type, ext: webm ? 'webm' : 'mp4', thumb: whole ? null : await videoThumb(new Blob([output.target.buffer], { type }), duration) };
-  } catch (e) { if (item && item.state !== 'uploading') throw e; return null; } finally { input.dispose?.(); }
+    let made;
+    try { await run.execute(); made = await out.take(); } catch (e) { out.drop(); throw out.error?.code ? out.error : e; }
+    return { ...about, ...made, type, ext: webm ? 'webm' : 'mp4', thumb: whole ? null : await videoThumb(made.blob, duration) };
+  } catch (e) { if ((item && item.state !== 'uploading') || e?.code === 'store_unavailable' || e?.code === 'quota_or_state') throw e; return null; } finally { input.dispose?.(); }
 }
 // A smaller copy to download: every picture is kept, with its sound.
 export const smaller = (file, o) => lighter(file, { ...o, sound: true, whole: true });
@@ -281,10 +334,10 @@ const SOUND = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'aud
 const kindOf = (ext) => (VIDEO.includes(ext) ? 'video' : AUDIO.includes(ext) ? 'audio' : IMAGE[ext] ? 'image' : 'file');
 
 export async function prepare(file, stage, item, limits) {
-  LIMIT = limits.file; TARGET = limits.target; ANY = limits.any; KEEP = !!limits.keep; LEFT = limits.left ?? Infinity; OPEN = item.open;
+  LIMIT = limits.file; TARGET = limits.target; ANY = limits.any; KEEP = !!limits.keep;
   try { return await sort(file, stage, item); } catch (e) {
     // Where any file may be kept, one that can't be previewed is still stored exactly as it is.
-    if (e instanceof Refused && !e.full && ANY && file.size && file.size <= LIMIT) return { kind: kindOf(extOf(file.name)), blind: true, blob: file, type: 'application/octet-stream' };
+    if (e instanceof Refused && ANY && file.size && file.size <= LIMIT) return { kind: kindOf(extOf(file.name)), blind: true, blob: file, type: 'application/octet-stream' };
     throw e;
   }
 }

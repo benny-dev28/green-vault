@@ -600,4 +600,10 @@ export default {"Home":"Start",
 "There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"Für dieses Video ist nicht genug Platz. Es braucht etwa {x}, frei sind {t}. Leere den Papierkorb.",
 "or":"oder",
 "Google sign-in didn't work. Try again.":"Die Google-Anmeldung hat nicht geklappt. Versuche es erneut.",
-"This Google account uses an address from another company. Use the email code instead.":"Dieses Google-Konto nutzt eine Adresse eines anderen Anbieters. Nimm den Code per E-Mail."};
+"This Google account uses an address from another company. Use the email code instead.":"Dieses Google-Konto nutzt eine Adresse eines anderen Anbieters. Nimm den Code per E-Mail.",
+"Quality":"Qualität",
+"Auto":"Auto",
+"Making copies for watching":"Kopien zum Ansehen werden erstellt",
+"Copies for watching":"Kopien zum Ansehen",
+"The original has not finished uploading yet. You can already watch and share this video.":"Das Original ist noch nicht fertig hochgeladen. Du kannst das Video schon ansehen und teilen.",
+"Originals are always kept exactly as you upload them. Lighter copies are made beside them, so videos play smoothly.":"Originale bleiben immer genau so, wie du sie hochlädst. Daneben entstehen leichtere Kopien, damit Videos flüssig laufen."};

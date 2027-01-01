@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef } from './html.js';
-import { api, fileUrl, toHref, navigate } from './backend.js';
+import { api, fileUrl, playUrl, toHref, navigate } from './backend.js';
 import { Living } from './living.js';
 export * from './html.js';
 import { lang, speak } from './lang.js';
@@ -219,7 +219,7 @@ export function usePeek() {
   }];
 }
 export function Peek({ v, base = '' }) {
-  const [ready, setReady] = useState(false), src = v.clip ? fileUrl(base, 'clip', v) : fileUrl(base, 'media', v);
+  const [ready, setReady] = useState(false), src = v.clip ? fileUrl(base, 'clip', v) : v.proxies?.length ? playUrl(v.proxies.at(-1).id) : fileUrl(base, 'media', v);
   // Older videos have no short preview of their own, so three seconds of the video itself are used.
   const from = v.clip ? 0 : Math.max(0, Math.min((v.duration || 0) * 0.25, (v.duration || 0) - 3));
   if (!src) return null;

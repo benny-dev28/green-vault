@@ -75,7 +75,7 @@ export function UploadTray() {
     <header><button class="tray-title" aria-expanded=${open} onClick=${() => setOpen(!open)}><span>${title}<small>${active.length ? [speed(rate), left(wait)].filter(Boolean).join(' · ') : ''}</small></span><b>${active.length ? `${Math.floor((got / total) * 100)}%` : ''}</b></button>
       ${!active.length && html`<button class="icon-btn" aria-label="Clear list" onClick=${() => { items = []; changed(); }}><${Icon} i="x" size="18" /></button>`}</header>
     ${open && html`<ul>${items.map((i) => html`<li key=${i.id}>${i.preview ? html`<img src=${i.preview} alt="" />` : html`<span class="pic"><${Icon} i="file" size="18" /></span>`}<div><b title=${i.name}>${i.name}</b>
-      <small>${i.state === 'uploading' ? html`${i.ready && html`<em>Ready to share</em> · `}${facts(i)}` : i.state === 'done' ? `${bytes(i.size)}, uploaded` : i.state === 'failed' ? (i.ready ? `Shared as a quick copy. ${i.error}` : i.error) : 'Waiting'}</small>
+      <small>${i.state === 'uploading' ? html`${i.ready && html`<em>Ready to share</em> · `}${facts(i)}` : i.state === 'done' ? `${bytes(i.size)}, uploaded` : i.state === 'failed' ? html`${i.ready && html`<em>Ready to share</em> · `}${i.error}` : 'Waiting'}</small>
       ${i.state === 'uploading' && html`<span class="line"><i style=${{ width: `${(sent(i) / i.size) * 100}%` }}></i></span>`}</div>
       ${i.state === 'failed' && !i.final && html`<button class="btn small" onClick=${() => { i.state = 'waiting'; i.marks = []; changed(); pump(); }}>Resume</button>`}
       ${i.state === 'done' ? html`<${Icon} i="check" size="18" />` : html`<button class="icon-btn" aria-label=${`Cancel ${i.name}`} onClick=${() => cancel(i)}><${Icon} i="x" size="18" /></button>`}</li>`)}</ul>`}
