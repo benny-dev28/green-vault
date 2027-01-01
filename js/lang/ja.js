@@ -597,4 +597,7 @@ export default {"Home":"ホーム",
 "The password couldn't be saved. Try again.":"パスワードを保存できませんでした。もう一度お試しください。",
 "Any type of file and any length of video, as long as you have space.":"空き容量がある限り、どんなファイルも、どんな長さの動画も追加できます。",
 "There isn't enough space for this file. It needs {x} and you have {t} left.":"容量が足りません。必要なのは{x}、残りは{t}です。",
-"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"容量が足りません。約{x}必要で、残りは{t}です。ゴミ箱を空にしてください。"};
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"容量が足りません。約{x}必要で、残りは{t}です。ゴミ箱を空にしてください。",
+"or":"または",
+"Google sign-in didn't work. Try again.":"Googleでログインできませんでした。もう一度お試しください。",
+"This Google account uses an address from another company. Use the email code instead.":"このGoogleアカウントは他社のアドレスです。メールのコードをご利用ください。"};

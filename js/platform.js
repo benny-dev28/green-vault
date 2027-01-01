@@ -75,6 +75,22 @@ export const account = {
   async finish({ name, password }) { const { error } = await sb.auth.updateUser({ password, data: { name } }); if (error) throw say(error.code === 'weak_password' ? error.message : lost(error) ? OFFLINE : error.message); },
   async setName(name) { const { error } = await sb.auth.updateUser({ data: { name } }); if (error) throw say(OFFLINE); },
   async email() { return (await session())?.user.email; },
+  // Google's own button. What it hands back only works together with a secret this page made up.
+  google: GOOGLE_CLIENT_ID ? async (place, light, done, fail) => {
+    const secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) => n.toString(16).padStart(2, '0')).join('');
+    const nonce = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))), (n) => n.toString(16).padStart(2, '0')).join('');
+    const id = await loadGoogle();
+    id.initialize({ client_id: GOOGLE_CLIENT_ID, nonce, context: 'signin', use_fedcm_for_button: true, callback: async ({ credential }) => {
+      try {
+        const { token, type, name } = await account.door({ action: 'google', credential, secret }, "Google sign-in didn't work. Try again.");
+        const { error } = await sb.auth.verifyOtp({ token_hash: token, type });
+        if (error) throw say(lost(error) ? OFFLINE : "Google sign-in didn't work. Try again.");
+        if (name) await sb.auth.updateUser({ data: { name } });
+        await done();
+      } catch (e) { fail(e); }
+    } });
+    id.renderButton(place, { theme: light ? 'outline' : 'filled_black', size: 'large', text: 'continue_with', logo_alignment: 'center', width: Math.min(400, Math.round(place.clientWidth)) });
+  } : null,
   signOut: () => sb.auth.signOut({ scope: 'local' }),
   // Email alerts. "ready" means the vault has a mailbox to send from.
   async mail(action, extra = {}) {

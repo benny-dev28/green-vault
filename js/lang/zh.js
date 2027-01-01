@@ -597,4 +597,7 @@ export default {"Home":"首页",
 "The password couldn't be saved. Try again.":"无法保存密码，请重试。",
 "Any type of file and any length of video, as long as you have space.":"任何类型的文件，任意时长的视频，只要还有空间。",
 "There isn't enough space for this file. It needs {x} and you have {t} left.":"空间不足。此文件需要 {x}，您还剩 {t}。",
-"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"空间不足。此视频约需 {x}，您还剩 {t}。请清空回收站。"};
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"空间不足。此视频约需 {x}，您还剩 {t}。请清空回收站。",
+"or":"或",
+"Google sign-in didn't work. Try again.":"Google 登录失败，请重试。",
+"This Google account uses an address from another company. Use the email code instead.":"此 Google 账户使用其他公司的邮箱，请改用邮件验证码。"};

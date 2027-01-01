@@ -597,4 +597,7 @@ export default {"Home":"होम",
 "The password couldn't be saved. Try again.":"पासवर्ड सहेजा नहीं जा सका। फिर कोशिश करें।",
 "Any type of file and any length of video, as long as you have space.":"किसी भी तरह की फ़ाइल और कितना भी लंबा वीडियो, जब तक जगह है।",
 "There isn't enough space for this file. It needs {x} and you have {t} left.":"इस फ़ाइल के लिए जगह कम है। इसे {x} चाहिए और आपके पास {t} बचा है।",
-"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"इस वीडियो के लिए जगह कम है। इसे लगभग {x} चाहिए और आपके पास {t} बचा है। ट्रैश खाली करें।"};
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"इस वीडियो के लिए जगह कम है। इसे लगभग {x} चाहिए और आपके पास {t} बचा है। ट्रैश खाली करें।",
+"or":"या",
+"Google sign-in didn't work. Try again.":"Google से साइन-इन नहीं हुआ। फिर कोशिश करें।",
+"This Google account uses an address from another company. Use the email code instead.":"यह Google खाता किसी दूसरी कंपनी का पता इस्तेमाल करता है। ईमेल कोड का उपयोग करें।"};

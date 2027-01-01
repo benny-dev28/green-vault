@@ -597,4 +597,7 @@ export default {"Home":"Accueil",
 "The password couldn't be saved. Try again.":"Le mot de passe n'a pas pu être enregistré. Réessayez.",
 "Any type of file and any length of video, as long as you have space.":"Tout type de fichier et des vidéos de toute durée, tant que vous avez de la place.",
 "There isn't enough space for this file. It needs {x} and you have {t} left.":"Il n'y a pas assez de place pour ce fichier. Il faut {x} et il vous reste {t}.",
-"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"Il n'y a pas assez de place pour cette vidéo. Il faut environ {x} et il vous reste {t}. Videz la corbeille."};
+"There isn't enough space for this video. It needs about {x} and you have {t} left. Empty the trash to make room.":"Il n'y a pas assez de place pour cette vidéo. Il faut environ {x} et il vous reste {t}. Videz la corbeille.",
+"or":"ou",
+"Google sign-in didn't work. Try again.":"La connexion Google n'a pas marché. Réessayez.",
+"This Google account uses an address from another company. Use the email code instead.":"Ce compte Google utilise une adresse d'un autre fournisseur. Utilisez le code par e-mail."};
